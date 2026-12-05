@@ -1791,6 +1791,7 @@ name = "vrchat-toolkit-api"
 version = "0.3.0"
 dependencies = [
  "reqwest-toolkit",
+ "serde",
  "serde_json",
  "tokio",
 ]

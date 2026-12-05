@@ -17,6 +17,8 @@ stream = ["reqwest-toolkit/stream"]
 # Takes reqwest-toolkit's defaults: HTTPS with the system's roots (and webpki as a fallback),
 # HTTP/2, and decompression of gzip / brotli / deflate / zstd, plus `stream`.
 reqwest-toolkit = { git = "https://github.com/NaeCqde/reqwest-toolkit", branch = "main" }
+# The JSON of the endpoints in `api.rs`: derives only, so a caller shares the same types.
+serde = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

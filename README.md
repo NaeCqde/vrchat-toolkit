@@ -9,7 +9,7 @@ VRChat のアバターのバンドルを読み、`.unitypackage` を組み立て
 | クレート | 種別 | 内容 |
 |---|---|---|
 | `crates/vrchat-toolkit-cli` | バイナリ `vrchat-toolkit` | `avatar`、`package`、`map`、`package-read`、`package-unpack` |
-| `crates/vrchat-toolkit-api` | ライブラリ | `reqwest-toolkit` に VRChat の既定値 (ベース URL と `User-Agent`) を載せた薄い層 |
+| `crates/vrchat-toolkit-api` | ライブラリ | `reqwest-toolkit` に VRChat の既定値 (ベース URL と `User-Agent`) を載せた薄い層。アバターのアップロードで使うエンドポイントは型付き (`VrchatApi`) |
 
 `vrchat-toolkit-api` はまだコマンドを持ちません。`vrchat-toolkit` のサブコマンドは上の 5 つだけです。
 
@@ -150,7 +150,9 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 既定値は、`base_url` が `https://api.vrchat.cloud/api/1`、`User-Agent` が `vrchat-toolkit/<バージョン>`、接続のタイムアウトが 30 秒、読みのタイムアウトが 60 秒、リクエスト間隔は無効 (0) です。Cookie とヘッダはベース URL と同じ origin にだけ送り、リダイレクトは追いません。
 
-制限は次のとおりです。実 API はまだ叩いていません (テストは `127.0.0.1` の偽サーバ相手です)。S3 へのアップロード手順、ページング、JSON の型は持っていません。
+アバターのアップロードで使うエンドポイントには、拡張トレイト `VrchatApi`(`use vrchat_toolkit_api::VrchatApi;`)の 1 メソッドと、`types` の serde の型があります。`current_user()`、`verify_totp(code)` / `verify_email_otp(code)`、`avatars(&AvatarQuery)`、`avatar(id)`、`create_avatar` / `update_avatar` / `delete_avatar`、`create_file` / `file` / `create_file_version`、`start_*_version` / `finish_*_version`、`file_download_url`、`delete_file` です。どれも 2xx 以外は status とボディを持った `Error::Api` / `Error::Unauthorized` になります。
+
+制限は次のとおりです。実 API はまだ叩いていません (テストは `127.0.0.1` の偽サーバ相手です)。S3 へのアップロード手順そのもの (返ってきた URL への PUT) とページングは持っていません。型はアップロードで読み書きするフィールドだけで、それ以外は `Response::json::<T>()` で呼び出し側が決めます。
 
 ## ビルドとテスト
 

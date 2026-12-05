@@ -24,6 +24,12 @@
 
 pub use reqwest_toolkit::*;
 
+pub mod api;
+pub mod types;
+
+pub use api::VrchatApi;
+pub use types::*;
+
 use std::time::Duration;
 
 /// The VRChat API, where [`builder`] sends a client unless it is given another base URL.

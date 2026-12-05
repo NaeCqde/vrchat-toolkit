@@ -70,6 +70,70 @@ async fn main() -> Result<(), Error> {
 `.send()` は成功したとき `Response { status, headers, body: Vec<u8> }` を返す
 (`.text()` / `.json::<T>()` つき)。
 
+## 型付きのエンドポイント(`VrchatApi`)
+
+アバターのアップロードで使うエンドポイントには、1 メソッドずつと serde の型がある
+(`src/api.rs` と `src/types.rs`)。クライアント本体は `reqwest-toolkit` の型なので、
+メソッドは拡張トレイト `VrchatApi` で足してある(`use vrchat_toolkit_api::VrchatApi;`)。
+
+```rust
+use vrchat_toolkit_api::{AvatarPatch, AvatarQuery, NewAvatar, NewFile, VrchatApi};
+
+let client = vrchat_toolkit_api::builder().cookie("auth=...").build();
+
+let me = client.current_user().await?;                          // GET /auth/user
+println!("{}", me.display_name);
+
+if let Some(methods) = &me.requires_two_factor_auth {
+    if methods.iter().any(|m| m == "totp") {
+        let answer = client.verify_totp("123456").await?;       // POST /auth/twofactorauth/totp/verify
+        assert!(answer.verified);
+    }
+}
+
+let mine = client.avatars(&AvatarQuery::mine().limit(100)).await?;  // GET /avatars (user=me, all, newest first)
+println!("{} avatars", mine.len());
+
+let reserved = client.create_avatar(&NewAvatar::new("Avatar - x")).await?;   // POST /avatars
+let file = client.create_file(&NewFile::new("Avatar - x", "application/x-avatar")).await?;
+
+// 1 バージョン分のコンテンツ: URL に PUT し、ETag を finish に渡す(全体をまとめて PUT するときは `&[]`)。
+let start = client.start_file_version(&file.id, 1).await?;      // PUT /file/{id}/1/file/start
+let _upload_url = start.url;
+client.finish_file_version(&file.id, 1, &[]).await?;            // PUT /file/{id}/1/file/finish
+
+let asset_url = client.file_download_url(&file.id, 1)?;         // GET /file/{id}/1/file の URL(リダイレクトは追わないので要求はしない)
+client
+    .update_avatar(
+        &reserved.id,
+        &AvatarPatch { asset_url: Some(asset_url), ..AvatarPatch::default() },
+    )
+    .await?;                                                   // PUT /avatars/{id}
+```
+
+| メソッド | エンドポイント | 返り値 |
+| --- | --- | --- |
+| `current_user()` | `GET /auth/user` | `CurrentUser` |
+| `verify_totp(code)` / `verify_email_otp(code)` | `POST /auth/twofactorauth/{totp,emailotp}/verify` | `TwoFactorVerify` |
+| `avatars(&AvatarQuery)` | `GET /avatars`(1 ページ) | `Vec<Avatar>` |
+| `avatar(id)` / `create_avatar(&NewAvatar)` / `update_avatar(id, &AvatarPatch)` | `GET` / `POST /avatars` / `PUT /avatars/{id}` | `Avatar` |
+| `delete_avatar(id)` | `DELETE /avatars/{id}` | `()` |
+| `create_file(&NewFile)` / `file(id)` | `POST /file` / `GET /file/{id}` | `File` |
+| `create_file_version(id, &NewFileVersion)` | `POST /file/{id}` | `File` |
+| `start_file_version(id, v)` / `start_file_version_part(id, v, n)` | `PUT /file/{id}/{v}/file/start[?partNumber=n]` | `FileUploadStart` |
+| `finish_file_version(id, v, &etags)` | `PUT /file/{id}/{v}/file/finish` | `()` |
+| `start_signature_version` / `start_signature_version_part` / `finish_signature_version` | `.../signature/start` / `.../signature/finish` | `FileUploadStart` / `()` |
+| `file_download_url(id, v)` | `GET /file/{id}/{v}/file` の URL | `String`(要求はしない) |
+| `delete_file(id)` | `DELETE /file/{id}` | `()` |
+
+2xx 以外はクライアントのエラー(`Error::Api` / `Error::Unauthorized`)で、その status と
+ボディは `ApiError { status, url, body }` にそのまま入っている(`.text()` で文字列)。
+id は 1 つのパスセグメントとして渡す(`avtr_...` / `file_...` の英数字と `-`、`_`)。
+それ以外 (`/`、`?`、`#`、`%`、`..`、空文字列) は別のエンドポイントを指せてしまうので、
+送らずに `Error::Url` になる。
+型はアプリが読み書きするフィールドだけを持ち、知らないフィールドは無視する
+(無いフィールドは `Option` か `#[serde(default)]`)。
+
 ## 待ち方
 
 ### 429(too many requests)
@@ -176,7 +240,9 @@ impl Clock for FakeClock {
 
 クライアント本体のテスト(偽サーバ相手の 429 / 5xx / 401 / origin の検証)は
 `reqwest-toolkit` の `tests/http.rs` にあり、この crate の `src/lib.rs` の単体テストは
-VRChat の既定値(`builder()` のベース URL と `User-Agent`)だけを見ている。
+VRChat の既定値(`builder()` のベース URL と `User-Agent`)だけを見ている。型付きの
+エンドポイントは `tests/endpoints.rs` が `127.0.0.1` の偽サーバ相手に、送るパスとボディ、
+答えたフィールド、401 / 404 の status とボディを見ている。
 
 ## HTTP の依存: `reqwest`(rustls、非同期、`reqwest-toolkit` 経由)
 
@@ -199,4 +265,5 @@ VRChat の既定値(`builder()` のベース URL と `User-Agent`)だけを見�
   偽サーバ相手に測っている。
 - アップロード(S3 への PUT など)の手順そのものはまだ無い。Cookie と共通ヘッダを別ホストに
   送らない作りにはしてある。
-- ページングや JSON の型は持たない(`Response::json::<T>()` で呼び出し側が決める)。
+- アバターのアップロードで使う分だけ型がある。それ以外の JSON は `Response::json::<T>()`
+  で呼び出し側が決める。
