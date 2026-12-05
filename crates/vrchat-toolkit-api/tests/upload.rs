@@ -352,6 +352,45 @@ fn finished(server: &Server) {
 }
 
 #[tokio::test]
+async fn a_storage_that_answers_500_is_not_tried_again() {
+    let server = Server::start();
+    content_routes(&server, "simple", "waiting");
+    let server_url = server.base_url();
+    server
+        .ok(
+            "PUT /file/file_1/1/file/start",
+            json!({ "url": format!("{server_url}/storage/content") }).to_string(),
+        )
+        .route("PUT /storage/content", 500, "");
+
+    let content = b"the bundle bytes".to_vec();
+    let data = content.clone();
+    let upload = Upload::new("Avatar - x", "application/x-avatar").with_extension(".vrca");
+    let error = {
+        let mut source = || chunks(&data, 5);
+        server
+            .client()
+            .upload_file(&upload, &mut source)
+            .await
+            .expect_err("a 500 from the storage is an error")
+    };
+
+    // The URL is signed for one request: a second attempt would be a different upload, so the
+    // storage PUT is not retried (this is what `Request::once` is for).
+    assert_eq!(
+        server.paths(),
+        [
+            "POST /file",
+            "POST /file/file_1",
+            "PUT /file/file_1/1/file/start",
+            "PUT /storage/content",
+        ],
+        "the signed URL is used once"
+    );
+    assert!(matches!(error, UploadError::Client(_)), "{error:?}");
+}
+
+#[tokio::test]
 async fn a_simple_upload_is_one_put_and_a_finish_without_a_body() {
     let server = Server::start();
     content_routes(&server, "simple", "waiting");

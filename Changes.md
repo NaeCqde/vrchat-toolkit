@@ -1,5 +1,9 @@
 # 変更履歴
 
+## 未リリース
+
+- `upload_file` のストレージへの `PUT` に `Request::once()` を付けた。署名付き URL は 1 回限りなので、500 も 429 も再送しない(以前は既定のリトライで 3 回送っていた)。テスト `a_storage_that_answers_500_is_not_tried_again` で、500 を 1 回だけ受け取ることを固定している
+
 ## v0.3.1 (2026-12-06)
 
 - `vrchat-toolkit-api` に `upload_file` / `upload_path` を足した。create → ハッシュ → version → PUT(またはパート)→ finish → `GET /file/{id}` を 1 回で行う。コンテンツはストリームで渡し、全体は保持しない。MD5 が version より前になるのでソースは 2 回呼ばれ、2 度目は送りながら MD5 を測って 1 度目と比べる(違えば `UploadError::Stream` で `finish` しない)。失敗は `UploadError`(2xx 以外は `Error::Api` のまま)

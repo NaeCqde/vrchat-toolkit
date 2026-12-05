@@ -512,6 +512,9 @@ async fn put(
 ) -> Result<Response, UploadError> {
     let answer = client
         .put(url)
+        // The storage URL is signed for this one request: a second attempt is a different
+        // upload as far as the server knows, so nothing here is retried.
+        .once()
         .header("Content-Type", mime)
         .header("Content-MD5", base64(&md5(&bytes)))
         .body(bytes)
