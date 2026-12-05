@@ -24,6 +24,7 @@ use crate::types::{
     Avatar, AvatarPatch, AvatarQuery, CurrentUser, File, FileUploadStart, NewAvatar, NewFile,
     NewFileVersion, TwoFactorVerify,
 };
+use crate::upload::{Source, Upload, UploadError};
 use reqwest_toolkit::{Client, Error};
 
 /// The endpoints of a VRChat avatar upload, as one method each.
@@ -221,6 +222,50 @@ pub trait VrchatApi {
     ///
     /// The client's error.
     async fn delete_file(&self, file_id: &str) -> Result<(), Error>;
+
+    /// The whole upload in one call: `POST /file`, the version with the content's MD5 and
+    /// size, the content itself, its signature when the API asks for one, and `GET /file/{id}`
+    /// (which is answered with the finished file).
+    ///
+    /// The bytes come from `source`, which is called twice — once to hash the content (the
+    /// MD5 has to be known before the version exists), once to send it — so each call has to
+    /// give the same bytes from their start. Nothing of the content is kept between the two
+    /// passes except, with [`Upload::part_size`] 0, the one PUT that carries all of it.
+    ///
+    /// The signature is uploaded only when the version the API answered is waiting for one
+    /// (`signature.status`); VRChat's own signature format is computed by the caller, not
+    /// here.
+    ///
+    /// # Errors
+    ///
+    /// [`UploadError::Client`] when the API or the storage answered with a status the client
+    /// does not accept, [`UploadError::Stream`] when the source gave an error or a second pass
+    /// that is not the bytes the first pass hashed (so the content changed in between), and
+    /// [`UploadError::Upload`] when the answer does not fit the bytes: an empty source, no
+    /// upload URL, no ETag on a part, or a version that is not waiting.
+    async fn upload_file<S, E>(
+        &self,
+        upload: &Upload,
+        source: Source<'_, S>,
+    ) -> Result<File, UploadError>
+    where
+        S: futures_core::Stream<Item = Result<bytes::Bytes, E>> + Unpin,
+        E: std::fmt::Display;
+
+    /// The same upload, with the bytes of the file at `path` as the source.
+    ///
+    /// The file is opened twice (once per pass) and read through `tokio::fs`, a chunk at a
+    /// time, so nothing of it is held beyond the part being sent.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`VrchatApi::upload_file`], with a file that cannot be read as
+    /// [`UploadError::Stream`].
+    async fn upload_path(
+        &self,
+        path: impl AsRef<std::path::Path> + Send,
+        upload: &Upload,
+    ) -> Result<File, UploadError>;
 }
 
 /// The body of a `finish` that puts parts together.
@@ -365,6 +410,26 @@ impl VrchatApi for Client {
         let file_id = path_id(file_id)?;
         self.delete(format!("/file/{file_id}")).send().await?;
         Ok(())
+    }
+
+    async fn upload_file<S, E>(
+        &self,
+        upload: &Upload,
+        source: Source<'_, S>,
+    ) -> Result<File, UploadError>
+    where
+        S: futures_core::Stream<Item = Result<bytes::Bytes, E>> + Unpin,
+        E: std::fmt::Display,
+    {
+        crate::upload::upload(self, upload, source).await
+    }
+
+    async fn upload_path(
+        &self,
+        path: impl AsRef<std::path::Path> + Send,
+        upload: &Upload,
+    ) -> Result<File, UploadError> {
+        crate::upload::upload_path(self, path, upload).await
     }
 }
 

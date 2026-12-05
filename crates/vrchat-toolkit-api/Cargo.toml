@@ -19,6 +19,17 @@ stream = ["reqwest-toolkit/stream"]
 reqwest-toolkit = { git = "https://github.com/NaeCqde/reqwest-toolkit", branch = "main" }
 # The JSON of the endpoints in `api.rs`: derives only, so a caller shares the same types.
 serde = { workspace = true }
+# `upload.rs` takes the content as a stream: the trait only (no combinators, no executor).
+futures-core = "0.3"
+# The chunks of that stream are `Bytes`, the same buffer type `reqwest-toolkit` sends.
+bytes = "1"
+# The MD5 of the content and of the signature, which `POST /file/{id}` wants first.
+md-5 = "0.10"
+# That MD5 goes base64 (the API's `fileMd5` / `signatureMd5`).
+base64 = "0.22"
+# `upload_path`: `tokio::fs` opens and reads the file (`fs`), the stream reads through
+# `AsyncRead` (`io-util`). The URLs go out on whatever runtime the caller already has.
+tokio = { workspace = true, features = ["fs", "io-util"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

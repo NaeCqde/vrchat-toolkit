@@ -152,7 +152,9 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 アバターのアップロードで使うエンドポイントには、拡張トレイト `VrchatApi`(`use vrchat_toolkit_api::VrchatApi;`)の 1 メソッドと、`types` の serde の型があります。`current_user()`、`verify_totp(code)` / `verify_email_otp(code)`、`avatars(&AvatarQuery)`、`avatar(id)`、`create_avatar` / `update_avatar` / `delete_avatar`、`create_file` / `file` / `create_file_version`、`start_*_version` / `finish_*_version`、`file_download_url`、`delete_file` です。どれも 2xx 以外は status とボディを持った `Error::Api` / `Error::Unauthorized` になります。
 
-制限は次のとおりです。実 API はまだ叩いていません (テストは `127.0.0.1` の偽サーバ相手です)。S3 へのアップロード手順そのもの (返ってきた URL への PUT) とページングは持っていません。型はアップロードで読み書きするフィールドだけで、それ以外は `Response::json::<T>()` で呼び出し側が決めます。
+その部品をまとめてファイルを 1 回で上げるのが `upload_file` と `upload_path` です。コンテンツはストリーム (`futures_core::Stream<Item = Result<Bytes, E>>`) で渡し、全体は保持しません (同時に持つのは、送っている 1 パート分まで)。MD5 がバージョンを作る前に要るので、ソース (`Source<'_, S> = &mut dyn FnMut() -> S`) は 2 回呼ばれ、2 度目は読みながら MD5 を測って 1 度目のハッシュと比べます (違えば `UploadError::Stream`、`finish` はしない)。`part_size` が 0 なら全体を 1 回の PUT、そうでなければ `part_size` ずつに切って `?partNumber=` を付け、集めた ETag を `finish` に送ります (パートが無ければボディ無し)。署名はバージョンが `waiting` のときだけ上げます。`upload_path` はファイルを `tokio::fs` で 64 KiB ずつ読みます。失敗は `UploadError` (ストリームのエラー、ETag の欠け、`waiting` でないバージョン、2xx 以外の `Error`) で返ります。
+
+制限は次のとおりです。実 API はまだ叩いていません (テストは `127.0.0.1` の偽サーバ相手です)。署名そのもの (VRChat の署名) は呼び出し側が作って渡します。ページングは持っていません。型はアップロードで読み書きするフィールドだけで、それ以外は `Response::json::<T>()` で呼び出し側が決めます。
 
 ## ビルドとテスト
 

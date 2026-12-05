@@ -2,6 +2,7 @@
 
 ## v0.3.1 (2026-12-06)
 
+- `vrchat-toolkit-api` に `upload_file` / `upload_path` を足した。create → ハッシュ → version → PUT(またはパート)→ finish → `GET /file/{id}` を 1 回で行う。コンテンツはストリームで渡し、全体は保持しない。MD5 が version より前になるのでソースは 2 回呼ばれ、2 度目は送りながら MD5 を測って 1 度目と比べる(違えば `UploadError::Stream` で `finish` しない)。失敗は `UploadError`(2xx 以外は `Error::Api` のまま)
 - リリースのマトリクスに `Linux-aarch64`(`ubuntu-24.04-arm`)を足した。v0.3.0 までは 3 つだけ配布していて、aarch64 のバイナリが欠けていた
 
 このファイルは毎回ゼロから書き直す前提です。要点は先頭 20 行以内に置きます。

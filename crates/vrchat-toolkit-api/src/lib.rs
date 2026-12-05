@@ -26,9 +26,11 @@ pub use reqwest_toolkit::*;
 
 pub mod api;
 pub mod types;
+pub mod upload;
 
 pub use api::VrchatApi;
 pub use types::*;
+pub use upload::{Source, Upload, UploadError};
 
 use std::time::Duration;
 

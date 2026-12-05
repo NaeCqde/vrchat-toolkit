@@ -122,6 +122,7 @@ client
 | `create_file_version(id, &NewFileVersion)` | `POST /file/{id}` | `File` |
 | `start_file_version(id, v)` / `start_file_version_part(id, v, n)` | `PUT /file/{id}/{v}/file/start[?partNumber=n]` | `FileUploadStart` |
 | `finish_file_version(id, v, &etags)` | `PUT /file/{id}/{v}/file/finish` | `()` |
+| `upload_file(&Upload, source)` / `upload_path(path, &Upload)` | 下の「1 回で上げる」 | `File` |
 | `start_signature_version` / `start_signature_version_part` / `finish_signature_version` | `.../signature/start` / `.../signature/finish` | `FileUploadStart` / `()` |
 | `file_download_url(id, v)` | `GET /file/{id}/{v}/file` の URL | `String`(要求はしない) |
 | `delete_file(id)` | `DELETE /file/{id}` | `()` |
@@ -133,6 +134,55 @@ id は 1 つのパスセグメントとして渡す(`avtr_...` / `file_...` の�
 送らずに `Error::Url` になる。
 型はアプリが読み書きするフィールドだけを持ち、知らないフィールドは無視する
 (無いフィールドは `Option` か `#[serde(default)]`)。
+
+## 1 回で上げる(`upload_file` / `upload_path`)
+
+上の部品(create → start → PUT → finish)を 1 呼び出しにまとめたのが `upload.rs`。
+コンテンツは**ストリーム**で渡し、全体は保持しない(持つのは送っている 1 パート分まで)。
+
+```rust
+use vrchat_toolkit_api::{Upload, VrchatApi};
+
+let client = vrchat_toolkit_api::builder().cookie("auth=...").build();
+let upload = Upload::new("Avatar - x", "application/x-avatar")
+    .with_extension(".vrca")
+    .with_signature(signature_bytes)   // VRChat の署名。呼び出し側が作る
+    .with_part_size(100 * 1024 * 1024); // 0 = 全体を 1 回の PUT で
+
+// ファイルから: 開き直して 2 度読む。64 KiB ずつ(tokio::fs)。
+let file = client.upload_path("avatar.vrca", &upload).await?;
+```
+
+`Upload` はメタデータだけを持つ(ストリームは持たない)。ソースは `upload_file` の引数で、
+型は
+
+```rust
+pub type Source<'a, S> = &'a mut dyn FnMut() -> S;
+```
+
+`S` は `futures_core::Stream<Item = Result<Bytes, E>> + Unpin`、`E: Display`。
+**ソースは 2 回呼ばれる**: 1 度目は MD5 とサイズを測るため(`POST /file/{id}` には
+fileMd5 と fileSizeInBytes が要り、それはバージョンを作る前に決まっていなければ
+ならない)、2 度目は送るため。同じ中身を 2 度返すこと(2 度目が 1 度目と違えば
+`UploadError::Stream`。送るバイトを読みながら MD5 を測り、`POST /file/{id}` に渡した
+ハッシュとサイズに合わなければ `finish` しない)。
+
+1. `POST /file`(`create_file`)→ `POST /file/{id}`(`create_file_version`)
+2. `file.versions` の最後(`latest()`)。`file.status` が `waiting` なら送る:
+   `part_size == 0` なら全体を 1 回の PUT(API が `simple` と言ったときと同じ)、それ以外は
+   `part_size` ずつに切り、`?partNumber=n` を 1 から順に、各 PUT の `ETag` を集める
+3. `PUT .../finish`: パートが無ければボディ無し、あれば `{"etags":[...]}`(送った順)
+4. `signature.status` が `waiting` で署名が渡っていれば、同じことを `signature` に対して行う
+   (署名は小さいのでメモリ上にある)
+5. `GET /file/{id}` を返す
+
+各 PUT のヘッダは `Content-Type: <mime_type>` と `Content-MD5: <base64 md5>`
+(パートのときはそのパートの MD5)。
+
+エラーは `UploadError`: `Stream(String)`(ソースが失敗した、空だった、2 度目が 1 度目と違う)、
+`Upload(String)`(パートに `ETag` が無い、バージョンが `waiting` ではない、URL が無い)、
+`Client(Error)`(2xx 以外。status とボディは今までどおり `Error::Api` の中)。
+`UploadError` は `Error` から作れる(`From`)ので、待ち直しや 401 の扱いはクライアント本体のまま。
 
 ## 待ち方
 
@@ -263,7 +313,7 @@ VRChat の既定値(`builder()` のベース URL と `User-Agent`)だけを見�
 
 - 実 API は叩いていない(トークンも無い)。再試行や 401 の数値は `reqwest-toolkit` が
   偽サーバ相手に測っている。
-- アップロード(S3 への PUT など)の手順そのものはまだ無い。Cookie と共通ヘッダを別ホストに
-  送らない作りにはしてある。
+- アップロード(S3 への PUT)は `upload_file` / `upload_path` がやる。S3 への PUT 自体を
+  細かく制御したいときは、下の部品(`start_file_version` など)をそのまま使う。
 - アバターのアップロードで使う分だけ型がある。それ以外の JSON は `Response::json::<T>()`
   で呼び出し側が決める。

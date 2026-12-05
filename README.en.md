@@ -129,7 +129,11 @@ The client itself lives in `reqwest-toolkit`. A `Client` is one session (its coo
 
 The defaults are `https://api.vrchat.cloud/api/1` for `base_url`, `vrchat-toolkit/<version>` for `User-Agent`, 30 s to connect, 60 s of read timeout and no request interval (0). The cookie and the headers are only sent to the origin of the base URL, and redirects are not followed.
 
-Limits: the real API has not been called yet (the tests use a fake server on `127.0.0.1`). There is no S3 upload procedure, no paging and no typed JSON.
+The endpoints an avatar upload needs have a method each on the extension trait `VrchatApi` (`use vrchat_toolkit_api::VrchatApi;`) and a serde type in `types`: `current_user()`, `verify_totp(code)` / `verify_email_otp(code)`, `avatars(&AvatarQuery)`, `avatar(id)`, `create_avatar` / `update_avatar` / `delete_avatar`, `create_file` / `file` / `create_file_version`, `start_*_version` / `finish_*_version`, `file_download_url` and `delete_file`. Anything but a 2xx is an `Error::Api` / `Error::Unauthorized` that carries the status and the body.
+
+`upload_file` and `upload_path` put those pieces together and upload a file in one call. The content arrives as a stream (`futures_core::Stream<Item = Result<Bytes, E>>`) and the whole of it is never held: at most the part being sent. The source (`Source<'_, S> = &mut dyn FnMut() -> S`) is called twice, because the MD5 has to be known before the version is created; the second pass is hashed as it is sent and compared with the first, and bytes that differ are an `UploadError::Stream` (nothing is finished). `part_size` 0 sends everything in one PUT; otherwise the content is cut into `part_size` chunks with `?partNumber=`, and their ETags go to `finish` (no body when there were no parts). The signature is uploaded only when the version waits for one. `upload_path` reads the file through `tokio::fs`, 64 KiB at a time. A failure is an `UploadError`: the stream failed, an ETag is missing, the version is not waiting, or the API answered with an `Error`.
+
+Limits: the real API has not been called yet (the tests use a fake server on `127.0.0.1`). The VRChat signature itself is made by the caller. There is no paging, and the types only cover the fields an upload reads and writes; anything else is `Response::json::<T>()` in the caller.
 
 ## Build and test
 
@@ -142,7 +146,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-There are 63 tests. A test that needs a sample bundle skips itself when `/tmp/sm4task/sample_a.bundle` and `/tmp/sm4task/sample_b.bundle` are missing.
+There are 50 tests, and 13 more for `upload_file` / `upload_path`. A test that needs a sample bundle skips itself when `/tmp/sm4task/sample_a.bundle` and `/tmp/sm4task/sample_b.bundle` are missing.
 
 Release builds use `lto = true` and `codegen-units = 1`.
 
