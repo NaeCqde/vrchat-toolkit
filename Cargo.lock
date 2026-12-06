@@ -1039,7 +1039,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1643,8 +1643,8 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unity-asset-io"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
  "lz4_flex",
@@ -1655,8 +1655,8 @@ dependencies = [
 
 [[package]]
 name = "unity-asset-model"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
  "png",
@@ -1667,8 +1667,8 @@ dependencies = [
 
 [[package]]
 name = "unity-asset-package"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
  "flate2",
@@ -1677,8 +1677,8 @@ dependencies = [
 
 [[package]]
 name = "unity-asset-restore"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1694,8 +1694,8 @@ dependencies = [
 
 [[package]]
 name = "unity-asset-rig"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "unity-asset-io",
  "unity-asset-model",
@@ -1704,7 +1704,7 @@ dependencies = [
 [[package]]
 name = "unity-asset-textures"
 version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
  "texture2ddecoder",
@@ -1712,16 +1712,16 @@ dependencies = [
 
 [[package]]
 name = "unity-asset-yaml"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
 name = "unity-asset-yaml-bridge"
-version = "0.1.0"
-source = "git+https://github.com/NaeCqde/unity-asset?branch=main#b7bfb61d747027ed61bc372e9af87df9082fc343"
+version = "0.3.0"
+source = "git+https://github.com/NaeCqde/unity-asset?branch=main#6a10420320784d162b7a4e9abcc35db92c663290"
 dependencies = [
  "anyhow",
  "unity-asset-io",
