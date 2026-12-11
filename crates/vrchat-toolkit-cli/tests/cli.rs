@@ -157,6 +157,31 @@ fn set_avatar_id_writes_a_bundle_that_reads_back_with_the_new_id() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The default output name is created, never followed: a dangling symlink squatting on
+/// `<new-id>.vrca` must not make the rewrite write through it, and the next name is used instead.
+#[cfg(unix)]
+#[test]
+fn default_output_never_follows_a_symlink() {
+    let (dir, file) = fixture("set-avatar-id-symlink", avatar_bundle());
+    let path = file.to_str().expect("utf-8 path");
+    let taken = dir.join(format!("{NEW}.vrca"));
+    let victim = dir.join("victim");
+    std::os::unix::fs::symlink(&victim, &taken).expect("dangling symlink");
+
+    let doc = json_of(&["set-avatar-id", path, NEW, "--json"]);
+    let written = PathBuf::from(doc["out"].as_str().expect("out path"));
+    assert_eq!(
+        written.file_name().expect("name").to_str().expect("utf-8"),
+        format!("{NEW} (1).vrca")
+    );
+    assert!(
+        !victim.exists(),
+        "the rewrite wrote through the symlink to {}",
+        victim.display()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A new ID that is not one fails before the input is read, so a missing bundle never gets the blame.
 #[test]
 fn a_malformed_new_id_exits_three_with_the_library_message() {

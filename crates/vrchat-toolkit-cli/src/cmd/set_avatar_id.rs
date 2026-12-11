@@ -11,7 +11,9 @@ use crate::input::Source;
 use crate::output::{Lines, Payload};
 use anyhow::Context;
 use serde_json::{json, Value};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 use vrchat_toolkit_vrca as vrca;
 
 /// Arguments of `vrchat-toolkit set-avatar-id`.
@@ -26,26 +28,19 @@ pub struct Args<'a> {
     pub single_block: bool,
 }
 
-/// Where the rewritten bundle goes when `--out` is not given: `<new-id>.vrca` next to the input
-/// (in the current directory for stdin), with `(1)`, `(2)`, ... when that name is taken.
-fn default_out(bundle: &Source, new_id: &str) -> PathBuf {
-    let dir = if bundle.label() == "-" {
+/// The directory the rewritten bundle goes to when `--out` is not given: next to the input
+/// (in the current directory for stdin).
+fn default_dir(bundle: &Source) -> PathBuf {
+    if bundle.label() == "-" {
         PathBuf::from(".")
     } else {
         Path::new(bundle.label())
             .parent()
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
-    };
-    let mut path = dir.join(format!("{new_id}.vrca"));
-    let mut n = 1;
-    while path.exists() {
-        path = dir.join(format!("{new_id} ({n}).vrca"));
-        n += 1;
     }
-    path
 }
 
-/// Write the rewritten bundle, exactly here.
+/// Write the rewritten bundle exactly at `path`, replacing whatever is there.
 async fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         tokio::fs::create_dir_all(dir)
@@ -57,6 +52,48 @@ async fn write(path: &Path, bytes: &[u8]) -> Result<()> {
         .await
         .with_context(|| format!("writing {}", path.display()))
         .write()
+}
+
+/// Write next to the input as `<new-id>.vrca`, `<new-id> (1).vrca`, ... and return the name used.
+///
+/// The file is created with `create_new`, not after an `exists()` check: a name that is already
+/// taken — including one an attacker pre-created, even as a dangling symlink — is stepped over
+/// atomically, so the rewrite can never be tricked into following a link or overwriting a file.
+async fn write_next_to(bundle: &Source, new_id: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let dir = default_dir(bundle);
+    if !dir.as_os_str().is_empty() {
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .with_context(|| format!("creating {}", dir.display()))
+            .write()?;
+    }
+    let mut n = 0u64;
+    loop {
+        let path = if n == 0 {
+            dir.join(format!("{new_id}.vrca"))
+        } else {
+            dir.join(format!("{new_id} ({n}).vrca"))
+        };
+        n += 1;
+        let opened = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .await;
+        let mut file = match opened {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(anyhow::Error::new(e).context(format!("writing {}", path.display())))
+                    .write();
+            }
+        };
+        if let Err(e) = file.write_all(bytes).await {
+            return Err(anyhow::Error::new(e).context(format!("writing {}", path.display())))
+                .write();
+        }
+        return Ok(path);
+    }
 }
 
 /// The human-readable form of one `set-avatar-id` document.
@@ -116,10 +153,12 @@ pub async fn run(args: Args<'_>) -> Result<Payload> {
         return Ok(Payload::binary(doc, bytes, lines));
     }
     let path = match args.out {
-        Some(Out::File(path)) => path.clone(),
-        _ => default_out(args.bundle, args.new_id),
+        Some(Out::File(path)) => {
+            write(path, &bytes).await?;
+            path.clone()
+        }
+        _ => write_next_to(args.bundle, args.new_id, &bytes).await?,
     };
-    write(&path, &bytes).await?;
     doc["out"] = json!(path.display().to_string());
     let lines = text(&doc);
     Ok(Payload::new(doc, lines))
