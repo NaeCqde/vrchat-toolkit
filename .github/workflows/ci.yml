@@ -61,6 +61,7 @@ jobs:
             - uses: Swatinem/rust-cache@v2
               with:
                   workspaces: vrchat-toolkit
+                  save-if: ${{ github.ref == 'refs/heads/main' }}  # only main writes the cache: every other branch of this repository restores what main saved
             - name: Test
               working-directory: vrchat-toolkit
               run: cargo test --locked
@@ -102,6 +103,7 @@ jobs:
               with:
                   workspaces: vrchat-toolkit
                   key: ${{ matrix.platform.os-name }}
+                  save-if: ${{ github.ref == 'refs/heads/main' }}  # only main writes the cache: every other branch of this repository restores what main saved
             - name: Build
               working-directory: vrchat-toolkit
               run: cargo build --locked --release
