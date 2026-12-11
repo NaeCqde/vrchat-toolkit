@@ -1,0 +1,17 @@
+[package]
+name = "vrchat-toolkit-vrca"
+description = "The avatar ID inside a `.vrca`: read it, and rewrite it together with the `CAB-` name that follows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+log = "0.4"
+# `CAB-` plus the MD4 of the bundle name; Unity's own hash, so the crate Unity uses.
+md4 = "0.10"
+# The block table of a bundle that stored it as LZ4 is written back the same way (the same
+# version `unity-asset-io` uses, so the workspace still resolves one copy).
+lz4_flex = "0.14"
+unity-asset-io = { git = "https://github.com/NaeCqde/unity-asset", branch = "main" }

@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use vrchat_toolkit_vrca::fixtures::{android_avatar_bundle, avatar_bundle, NEW, OLD};
 
 const SAMPLE_B: &str = "/tmp/sm4task/sample_b.bundle";
 
@@ -95,6 +96,81 @@ fn package_read_and_unpack_agree_with_restore() {
         entries
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A bundle built from the library's fixtures, in a fresh scratch directory.
+fn fixture(tag: &str, bundle: Vec<u8>) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(tag);
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let file = dir.join("sample.vrca");
+    std::fs::write(&file, bundle).expect("fixture bundle");
+    (dir, file)
+}
+
+#[test]
+fn avatar_id_reads_the_id_and_the_platform_off_a_bundle() {
+    let (dir, file) = fixture("avatar-id", android_avatar_bundle());
+    let path = file.to_str().expect("utf-8 path");
+    let doc = json_of(&["avatar-id", path, "--json"]);
+    assert_eq!(doc["avatarId"], OLD);
+    assert_eq!(doc["platform"], "android");
+    // The plain fixture carries no serialized-file header, so it names no platform.
+    std::fs::write(&file, avatar_bundle()).expect("fixture bundle");
+    let doc = json_of(&["avatar-id", path, "--json"]);
+    assert_eq!(doc["avatarId"], OLD);
+    assert!(
+        doc["platform"].is_null(),
+        "platform was {}",
+        doc["platform"]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn set_avatar_id_writes_a_bundle_that_reads_back_with_the_new_id() {
+    let (dir, file) = fixture("set-avatar-id", avatar_bundle());
+    let path = file.to_str().expect("utf-8 path");
+    let doc = json_of(&["set-avatar-id", path, NEW, "--json"]);
+    assert_eq!(doc["oldId"], OLD);
+    assert_eq!(doc["newId"], NEW);
+    assert_eq!(doc["idReplacements"], 2);
+    assert_eq!(doc["cabReplacements"], 6);
+    assert_eq!(doc["buildNumber"], "8164329042");
+    let written = PathBuf::from(doc["out"].as_str().expect("out path"));
+    assert_eq!(written.parent(), Some(dir.as_path()));
+    assert_eq!(
+        written.file_name().expect("name").to_str().expect("utf-8"),
+        format!("{NEW}.vrca")
+    );
+    assert!(written.is_file(), "{} was not written", written.display());
+
+    // An existing file is never overwritten: the next run goes to `<new-id> (1).vrca`.
+    let again = json_of(&["set-avatar-id", path, NEW, "--json"]);
+    let second = PathBuf::from(again["out"].as_str().expect("out path"));
+    assert_eq!(
+        second.file_name().expect("name").to_str().expect("utf-8"),
+        format!("{NEW} (1).vrca")
+    );
+
+    let read = json_of(&["avatar-id", written.to_str().expect("utf-8"), "--json"]);
+    assert_eq!(read["avatarId"], NEW);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A new ID that is not one fails before the input is read, so a missing bundle never gets the blame.
+#[test]
+fn a_malformed_new_id_exits_three_with_the_library_message() {
+    let out = Command::new(bin())
+        .args(["set-avatar-id", "/nonexistent/bundle.vrca", "nope"])
+        .output()
+        .expect("run vrchat");
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("not an avatar ID: nope"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]

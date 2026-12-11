@@ -2,26 +2,42 @@
 
 [English](README.en.md) | 日本語
 
-VRChat のアバターのバンドルを読み、`.unitypackage` を組み立てる Rust のワークスペースです。コマンド `vrchat-toolkit` で、バンドル内のリグを調べ、バンドルを Unity プロジェクトに取り込める `.unitypackage` に書き出せます。
+VRChat のアバターのバンドルを読み、`.unitypackage` を組み立て、3D で描く Rust のワークスペースです。コマンド `vrchat-toolkit` で、バンドル内のリグを調べ、バンドルを Unity プロジェクトに取り込める `.unitypackage` に書き出せます。Unity も VRChat SDK も要りません。
 
 ## クレート
 
 | クレート | 種別 | 内容 |
 |---|---|---|
-| `crates/vrchat-toolkit-cli` | バイナリ `vrchat-toolkit` | `avatar`、`package`、`map`、`package-read`、`package-unpack` |
+| `crates/vrchat-toolkit-cli` | バイナリ `vrchat-toolkit` | `avatar`、`stats`、`avatar-id`、`set-avatar-id`、`view`、`restore`、`map`、`package-read`、`package-unpack` |
+| `crates/vrchat-toolkit-restore` | ライブラリ | `unity-asset-restore` に VRChat の行 (SDK のスクリプトとシェーダ) を重ねる |
+| `crates/vrchat-toolkit-viewer` | ライブラリ | バンドルを描くソフトウェアレンダラ。Z バッファのラスタライザ、PNG のスナップショット、`egui` の対話ウィンドウ |
 | `crates/vrchat-toolkit-api` | ライブラリ | `reqwest-toolkit` に VRChat の既定値 (ベース URL と `User-Agent`) を載せた薄い層。アバターのアップロードで使うエンドポイントは型付き (`VrchatApi`) |
+| `crates/vrchat-toolkit-vrca` | ライブラリ | バンドル内のアバター ID を読み、`CAB-` の名前ごと書き換える。ブロックの圧縮と束ね方も持つ |
 
-`vrchat-toolkit-api` はまだコマンドを持ちません。`vrchat-toolkit` のサブコマンドは上の 5 つだけです。
+`vrchat-toolkit-api` はまだコマンドを持ちません。`vrchat-toolkit` のサブコマンドは上の 9 つだけです。
 
-Unity 一般のクレートは `unity-asset` にあります。このリポジトリが使うのは次の 2 つです。
+### feature
+
+`vrchat-toolkit-cli` の `viewer` は既定で有効です。`view` サブコマンドと、`vrchat-toolkit-viewer` (レンダラと `eframe`) をまとめて外すので、窓も PNG も要らない環境では `--no-default-features` でビルドします。
+
+```sh
+cargo build --release                              # view を含む
+cargo build --release --no-default-features        # CLI だけ (view は無い)
+cargo build --release -p vrchat-toolkit-viewer     # レンダラだけ
+```
+
+Unity 一般のクレートは `unity-asset` にあります。このリポジトリが使うのは次のとおりです。
 
 | クレート | 内容 |
 |---|---|
-| `unity-asset` の `crates/unity-asset-rig` | humanoid のボーン名と `m_TOS` をシーングラフのノードに解決する |
-| `unity-asset` の `crates/unity-asset-restore` | バンドルを `.unitypackage` に書き出す。API は feature `export` の後ろにあり、既定では無効。`map` が使う `map` モジュール(と `.zip` を読む `zip` feature)も持つ |
+| `unity-asset-io` | バンドルの読み書き、シリアライズされたファイル、`Value`(型ツリーの無いバンドルも読む) |
+| `unity-asset-model` | Unity のクラス (Mesh、GameObject、Transform、Renderer など) |
+| `unity-asset-package` | `.unitypackage` を書く |
+| `unity-asset-rig` | humanoid のボーン名と `m_TOS` をシーングラフのノードに解決する |
+| `unity-asset-restore` | バンドルを `.unitypackage` に書き出す。API は feature `export` の後ろにあり、既定では無効。`map` が使う `map` モジュール(と `.zip` を読む `zip` feature)も持つ |
 
 既定で無効な feature はクレート側に置きます。`vrchat-toolkit` は `unity-asset-restore` を
-`features = ["export", "zip"]` 付きで読むので、`cargo build` でも `package`、`map` が入ります。
+`features = ["export", "zip"]` 付きで読むので、`cargo build` でも `restore`、`map` が入ります。
 
 ## 依存
 
@@ -32,9 +48,11 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 外部クレートは次のとおりです。
 
-- `anyhow` 1.0、`clap` 4.6 (derive)、`serde` 1.0、`serde_json` 1.0
+- `anyhow` 1.0、`clap` 4.6 (derive)、`serde` 1.0、`serde_json` 1.0、`log` 0.4
 - `reqwest-toolkit` (git) — HTTP、再試行、429 の待機
 - `tokio` 1.54 — `vrchat-toolkit-api` の待機、CLI のファイル入出力
+- `md4` 0.10、`lz4_flex` 0.14 — `vrchat-toolkit-vrca` の `CAB-` の名前 (MD4) と、バンドルの LZ4 のブロック表
+- `image` 0.25.10 (`png` だけ) と `png` 0.18.1 (`=0.18.1` で固定)、`eframe` 0.29.1 — `view` の PNG と窓。`png` を固定しているのは、同じ入力から同じバイトの PNG を出すためです
 
 ## コマンド
 
@@ -43,12 +61,74 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 | コマンド | 内容 |
 |---|---|
 | `vrchat-toolkit avatar <bundle>` | アバターごとに humanoid のボーンと `m_TOS` を解決する |
+| `vrchat-toolkit stats <bundle>` | アバターのパフォーマンス統計と、そこから決まる Performance Rank(PC と mobile)を出す |
+| `vrchat-toolkit avatar-id <bundle>` | バンドルに入っているアバター ID と、ビルドされたプラットフォームを出す |
+| `vrchat-toolkit set-avatar-id <bundle> <new-id> [--out PATH] [--single-block]` | アバター ID を `CAB-` の名前ごと書き換える(既定は入力の隣に `<new-id>.vrca`、既存のファイルは上書きしない) |
+| `vrchat-toolkit view <bundle> [--out FILE.png] [--width px] [--height px]` | 3D で描く。`--out` を付けると PNG を書いて終わり、付けないと対話ウィンドウを開く |
 | `vrchat-toolkit restore <bundle> [--out FILE] [--assets-dir [DIR]] [--shader-map JSON] [--script-map JSON]` | `.unitypackage` を書き出す（既定 `output.unitypackage`）。`--assets-dir` を付けたときだけプロジェクトツリーも書き出す（DIR を省くと `output`）。解決できなかった名前は stderr に列挙する |
 | `vrchat-toolkit map <INPUTS>... [--out DIR] [--shader-map JSON] [--script-map JSON]` | 対応表を作る。入力はプロジェクトの `Assets` 以上のフォルダ、`.unitypackage`、`.zip`(`-` は標準入力のパッケージ) |
 | `vrchat-toolkit package-read <file>` | エントリの一覧と、パッケージの構造上の問題を出す |
 | `vrchat-toolkit package-unpack <file> [--out DIR]` | `DIR/<guid>/{asset,asset.meta,pathname,preview.png}` に展開する（既定 `output`） |
 
 入力はバンドル (`.vrca`、`.unity3d`、`.bundle`、`.bytes`、`.ab`)、`.unitypackage`、JSON の対応表のいずれかです。`-` を渡すと標準入力を読みます。`--out` を省いたときの出力先は、ファイルなら `output.<拡張子>`、ディレクトリなら `output/` です。`--out -` は標準出力に流します(`--json` と同時には使えません)。
+
+### `avatar-id` が読むもの
+
+バンドルに入っている VRChat のアバター ID (`avtr_` + UUID の 41 バイト) と、そのバンドルがどのプラットフォーム向けにビルドされたかを出します。ID は `PipelineManager` の `blueprintId` と、プレハブ / アセットの名前に入っているものです。アップロード時のスキャンがこれをアバターのレコードと突き合わせるので、ID の無いバンドルも、複数の ID を持つバンドルもエラー (終了コード 3) にします。プラットフォームはシリアライズされたファイルのヘッダの `BuildTarget` (5 と 19 が Windows、13 が Android、9 が iOS) から読み、読めないときは `null` です。
+
+`--json` は `bundle`、`avatarId`、`platform` (`windows` / `android` / `ios` / `null`) を返します。
+
+### `set-avatar-id` が書き換えるもの
+
+アバター ID と、それに付いて回る Unity のシリアライズファイル名 `CAB-` を書き換えます。この名前は `prefab-id-v1_<id>_<build>.prefab.unity3d` の MD4 なので、ID を変えると作り直しになります。ID も名前もどこでも同じ長さなので、バイト列のまま置き換え、レイアウトは動かしません。書き換えた中身は圧縮し直す前に検証し (古い ID と `CAB-` が残っていないこと、新しい ID が置き換えた数だけあること)、変えたブロックだけを圧縮し直します。
+
+- `--out PATH` で書き先を決めます (`-` は標準出力。`--json` と同時には使えません)。省略すると入力の隣に `<new-id>.vrca`、その名前が既にあれば `<new-id> (1).vrca`、`(2)` … と進み、既存のファイルは上書きしません
+- `--single-block` は Unity が書く 1 ブロックの LZMA にまとめます。付けなければ、元のブロックのうち中身が変わったものだけを圧縮し直します
+- 新しい ID は作業の前に検証します (`not an avatar ID: ...`)。バンドルに ID が無い / 複数ある、`CAB-` の名前が見つからない場合もエラーです
+
+`--json` は `bundle`、`out`、`oldId`、`newId`、`oldCab`、`newCab`、`buildNumber`、`idReplacements`、`cabReplacements`、`singleBlock` を返します。
+
+### `stats` が数えるもの
+
+バンドルだけで VRChat のパフォーマンス統計を出し、公式の制限表から Performance Rank を決めます。VRChat のアカウントもネットワークも Unity も要りません。制限値は
+<https://creators.vrchat.com/avatars/avatar-performance-ranking-system/>
+(2026-12-11 取得、PC と mobile の 2 表)をそのまま写しています。
+
+- 対象はアバターの一部だけです。バンドル内の `Avatar` のうち**いちばん外側で、配下の GameObject が最も多いもの**を選び、その `Transform` の部分木に付いているコンポーネントを数えます(Animator の位置は見ません)。`Avatar` が 1 つも無いときはバンドル全体を数え、`scope` を `bundle` にします(その旨を出力に出します)
+- 無効な GameObject とコンポーネントも数えます(`m_IsActive` / `enabled` では絞りません)。公式の規則どおりです
+- 三角形は、アバターのレンダラが使っているメッシュの `m_SubMeshes` の `indexCount / 3` の合計です。参照されていないメッシュは数えません
+- `Bounds Size` はレンダラのローカル AABB を変換階層のワールド行列で包んだ和で、`WxHxD`(メートル)で出します
+- `Bones` は `m_HumanDescription.m_Skeleton` とスキンメッシュの `m_Skin` の和集合(path_id で重複を除く)
+- PhysBones は `m_Script` の指す `MonoScript` のクラス名が `VRCPhysBone` / `VRCPhysBoneCollider` の MonoBehaviour です。名前を解決できない MonoBehaviour は数を `unknownScripts` に出すだけで、推測はしません。効いている Transform は各ボーンの root の部分木から `ignoreTransforms` の部分木を除いたものです
+- 制約は Unity の `*Constraint` と VRChat の `VRCParentConstraint` などをクラス名で拾い、`Constraint Depth` は制約された Transform の最長の連鎖です(環は打ち切ります)
+- `Raycasts` は `m_Script` の指すクラス名が `VRCRaycast` の MonoBehaviour の数です。公式のページは光線の本数を数えるのかコンポーネントを数えるのかを書いていないので、コンポーネント数を採り、その解釈を `--json` の `assumptions` に出します。`VRCRaycast` は全プラットフォームで 1 アバター 80 個が上限(脚注 2)なので、超えたらテキスト出力に警告を 1 行出します
+- `Total Cloth Vertices` は、`Cloth` コンポーネントが付いている GameObject の `SkinnedMeshRenderer` が使うメッシュの `m_VertexData.m_VertexCount` の合計です(`Cloth` 自身は頂点一覧を持ちません)
+
+推定値は 3 つで、`--json` の `estimated` に並びます。
+
+- `Texture Memory`: アバターのマテリアルが使うテクスチャごとに、バンドルに書かれた大きさ(`m_CompleteImageSize`、つまり取り込み済みのデータ量)を足します。Crunch 圧縮の形式は展開後の形式(DXT1 / DXT5 / ETC_RGB4 / ETC_RGBA8)で数えます。mip を持つテクスチャ(`m_MipCount > 1`)は 4/3 倍します。Unity が実際に確保する量の近似で、形式ごとの差(BC7 と DXT1 で 2 倍違う)は反映されません
+- `PhysBones Collision Check Count`: 各ボーンの効いている Transform 数 × そのボーンのコライダー数。VRChat は自前の数え方を公開していないので推定です
+- `Forwarded Parameters`: アバターのコンポーネントが `parameter`(`m_Parameter`)に書いた名前を trim し、空を捨てて重複を消した数。たとえば PhysBones と Contacts が自分のパラメータ名を持ちます。VRChat はこの項目を定義していないので推定です
+
+バンドルから読めないものは `null` にし、テキスト出力では「not readable from a bundle」と出します。VRChat 側の表情のデータが要る `Face Tracking Operations` だけです。
+
+ランクは「最も悪い 1 項目」で決まります。ある項目が Excellent の上限以下なら Excellent、Excellent を超えて Good の上限以下なら Good、…、Poor の上限を超えたら Very Poor(上限なし)です。この数え方は、アカウントにあるアバター 15 体・PC と mobile の計 30 通りで VRChat 自身の順位と突き合わせてあります(一致)。`--json` は `scope`、`bundle`、`stats`、`estimated`、`assumptions`(定義を解釈して数えた項目と、その読み方の 1 行)、`ranks`(`pc` / `mobile`)、`worst`(最も悪い項目の名前)、`limits`(上の URL)、`unknownScripts` を返します。
+
+```sh
+vrchat-toolkit stats avatar.vrca --json
+```
+
+### `view` が描くもの
+
+バンドルのシーングラフを歩き、`MeshRenderer` と `SkinnedMeshRenderer` を集めて、頂点を CPU でラスタライズします(Z バッファ、背面カリング、材質の色は `_Color` と `_ColorDim` から、無ければ既定色)。ライティングはキーライト・フィルライト・半球アンビエント・リムの 4 つで、テクスチャは貼りません。テクスチャと影とスキニングは無いので、形と色の確認用です。ウィンドウを開いたときはドラッグで回転、ホイールで拡大、`ViewPreset` (Front、Back、Left、Right など) に切り替えられます。
+
+```sh
+vrchat-toolkit view avatar.vrca --out out.png --width 480 --height 480 --json
+```
+
+`--json` は次を返します。`bundle`、`unityVersion`、`meshes`(メッシュの総数)、`activeMeshes`(実際に描いた数)、`submeshes`、`triangles`、`vertices`、`bounds`(`min`/`max`)、`width`、`height`、`png`(書いた先。`--out` があるときだけ)。
+
+同じ入力と同じバイナリなら、PNG はバイト単位で同じになります。`--width` / `--height` は `--out` があるときだけ使え、既定は 960 です。範囲外(64 未満、960 超)はその範囲に丸めます。
 
 ### `map` が読むもの
 
@@ -93,11 +173,11 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 既定で使うシェーダ名とスクリプトの対応表は、`unity-asset-restore` の表に VRChat の行を重ねたものです (シェーダ 316 件、スクリプト 72 件)。`--shader-map` と `--script-map` で渡した表は、その上に重ねます。
 
-`--json` の `package` はレポートを 1 つの JSON で返します。キーは `bundleName`、`pathnameScheme`、`totals`、`classes`、`assets`、`references`、`rejected`、`unresolved` です。`unresolved` は未対応のシェーダ (`missingShader`)、解決できなかったスクリプト (`unresolvedScript`)、捨てた参照の種類 (`droppedReference`) を持ちます。
+`--json` の `restore` はレポートを 1 つの JSON で返します。キーは `bundleName`、`pathnameScheme`、`archive`(書いた `.unitypackage` の `path`、`bytes`、`sha256`、`entries`)、`totals`(`objects`、`assets`、`asAsset`、`inPrefab`、`rejected`)、`classes`(クラス別の件数)、`assets`(1 アセット 1 行)、`references`(`local`、`crossAsset`、`script`、`null`、`edges`、`dropped`)、`rejected`、`unresolved` です。`unresolved` は未対応のシェーダ (`missingShader`)、解決できなかったスクリプト (`unresolvedScript`)、捨てた参照の種類 (`droppedReference`) を持ちます。
 
 ## 出力契約
 
-**標準出力にはデータだけを書きます。** `--json` なら JSON ドキュメント 1 つ、`package --out -` なら生成したファイルのバイト列です。それ以外は書きません。人間が読むものはすべて標準エラー出力に出します。結果の要約、書き出したファイルの報告、進捗、警告、ログ、`--help`、`--version`、エラーメッセージがそれです。
+**標準出力にはデータだけを書きます。** `--json` なら JSON ドキュメント 1 つ、`restore --out -` なら生成したファイルのバイト列です。それ以外は書きません。人間が読むものはすべて標準エラー出力に出します。結果の要約、書き出したファイルの報告、進捗、警告、ログ、`--help`、`--version`、エラーメッセージがそれです。
 
 報告だけのコマンドは、`--json` なしでは標準出力が空になります。`--help` と `--version` は標準エラー出力に出て、終了コードは 0 です。
 
@@ -136,6 +216,29 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 `unity-asset` の `crates/unity-asset-restore` にあります。API は feature `export` の後ろにあり(`json`、`trivial`、`tables` も同様)、既定では無効です。`export(&Bundle, bundle_name: &str, &Options) -> Result<Exported>` が 1 回の書き出しの入口です。`Options` はシェーダとスクリプトの対応表 (`RefMap`) を持ちます。`Exported` は `package` (`Package::write` にそのまま渡せる) と `report` を持ちます。
 
+### vrchat-toolkit-viewer
+
+`crates/vrchat-toolkit-viewer` にあります。バンドルを読み、`Scene` を作り、PNG か窓に描くまでの一式です。ウィンドウ (`eframe`) はこのクレートの依存ですが、描画そのものは窓を必要としません。
+
+- `load_scene_from_path(&Path) -> Result<Scene>` / `load_scene_from_bytes(&[u8], label: &str) -> Result<Scene>` — シーングラフを作る。`Scene` は `RenderSubMesh` (頂点、法線、三角形、材質の色) と `bounds`、`unity_version`、集計 (`meshes`、`submeshes`、`triangles`、`vertices`) を持つ
+- `render_scene_to_png(&Scene, &Path, width: u32, height: u32)` / `render_scene_to_png_bytes(&Scene, width, height) -> Result<Vec<u8>>` — オフスクリーンで描く
+- `render_file_to_png(path, &Path, width, height)` / `render_bytes_to_png(&[u8], label, &Path, width, height)` — 読むところから 1 回で
+- `Camera`、`ViewPreset`、`RenderOptions` — 視点、プリセット (正面、横、背面など)、背景色とスーパーサンプリング
+- `PreviewWindow`、`run_standalone(PathBuf)`、`run_scene(Scene, label: &str)` — 対話ウィンドウ
+- `f16_to_f32(bits: u16) -> f32` — ハーフの頂点属性を読むため
+
+レンダラは `unity-asset-io` の `Value` からシリアライズされたファイルを読みます。頂点の属性は `m_VertexData` のチャンネル (stream、offset、format、dimension) をたどって拾い、`f32`、`f16`、正規化した整数のどれでも読みます。型ツリーを持たないバンドルは、メッシュを読めないので `this bundle carries no type trees: its meshes cannot be read` で包まります(VRChat のアップロード済みアバターは型ツリーを持っています)。
+
+### vrchat-toolkit-vrca
+
+`crates/vrchat-toolkit-vrca` にあります。バンドル内のアバター ID を読むのと、`CAB-` の名前ごと書き換えるのを、バンドルのコンテナ (ブロックの圧縮と束ね方) まで含めて受け持ちます。
+
+- `avatar_id(&[u8]) -> Result<String>` / `platform(&[u8]) -> Option<Platform>` — バンドルの ID と、ビルドされたプラットフォーム (`Platform::Windows` / `Android` / `Ios`)
+- `is_avatar_id(&str) -> bool`、`cab_name(id, build_number) -> String` — ID の形と、`CAB-` + MD4 の名前
+- `rewrite(&[u8], &Options) -> Result<(Vec<u8>, Report)>` — ID (`Options::new_id`、`None` なら読み直すだけ) と `CAB-` を書き換え、ブロックを組み直す。`Options::single_block` は 1 ブロックにまとめる、`Options::lzma_preset` は変えたブロックの圧縮の強さ (既定 2)
+- `Report` — 古い / 新しい ID、`CAB-` の前後、ビルド番号、置き換えた数
+- `fixtures` — テスト用にバンドルを組み立てる (`avatar_bundle()`、`android_avatar_bundle()`、`OLD`、`NEW`)
+
 ### vrchat-toolkit-api
 
 `reqwest-toolkit`(別リポジトリ)の再エクスポートに、VRChat の既定値だけを足した層です。`vrchat_toolkit_api::builder()` が `base_url` を `https://api.vrchat.cloud/api/1`、`User-Agent` を `vrchat-toolkit/<バージョン>` にした `ClientBuilder` を返します。`vrchat_toolkit_api::Client::builder()` はベース URL の無い汎用のビルダーです。
@@ -154,6 +257,8 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 その部品をまとめてファイルを 1 回で上げるのが `upload_file` と `upload_path` です。コンテンツはストリーム (`futures_core::Stream<Item = Result<Bytes, E>>`) で渡し、全体は保持しません (同時に持つのは、送っている 1 パート分まで)。MD5 がバージョンを作る前に要るので、ソース (`Source<'_, S> = &mut dyn FnMut() -> S`) は 2 回呼ばれ、2 度目は読みながら MD5 を測って 1 度目のハッシュと比べます (違えば `UploadError::Stream`、`finish` はしない)。`part_size` が 0 なら全体を 1 回の PUT、そうでなければ `part_size` ずつに切って `?partNumber=` を付け、集めた ETag を `finish` に送ります (パートが無ければボディ無し)。署名はバージョンが `waiting` のときだけ上げます。`upload_path` はファイルを `tokio::fs` で 64 KiB ずつ読みます。失敗は `UploadError` (ストリームのエラー、ETag の欠け、`waiting` でないバージョン、2xx 以外の `Error`) で返ります。
 
+署名付きストレージ URL への `PUT` は 1 回だけで、再試行しません (`Request::once()`)。URL が 1 回限りだからです。
+
 制限は次のとおりです。実 API はまだ叩いていません (テストは `127.0.0.1` の偽サーバ相手です)。署名そのもの (VRChat の署名) は呼び出し側が作って渡します。ページングは持っていません。型はアップロードで読み書きするフィールドだけで、それ以外は `Response::json::<T>()` で呼び出し側が決めます。
 
 ## ビルドとテスト
@@ -167,14 +272,14 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-テストは 63 個あります。サンプルのバンドルを使うテストは、`/tmp/sm4task/sample_a.bundle` と `/tmp/sm4task/sample_b.bundle` が無い環境では自分を飛ばします。
+テストは 68 個あります (CLI 16、`vrchat-toolkit-api` 45、`vrchat-toolkit-restore` 3、`vrchat-toolkit-viewer` 4)。サンプルのバンドルを使うテストは、`/tmp/sm4task/sample_a.bundle` と `/tmp/sm4task/sample_b.bundle` が無い環境では自分を飛ばします。
 
 リリースビルドは `lto = true`、`codegen-units = 1` です。
 
 ## CI
 
-- `ci.yml`: push と pull request のたびに Windows、macOS、Linux でテストし、4 プラットフォーム (Linux x86_64、Linux aarch64、Windows x86_64、macOS arm64) をビルドします
-- `release.yml`: タグ `v*` か手動実行でそのタグのリリースを作り、`main` への push では `latest` を更新します。成果物は macOS arm64、Windows x86_64、Linux x86_64 の 3 つで、macOS のものは自己署名し、それぞれに `.sha256` を添えます
-- `security.yml`: 週次のセキュリティ保守
+- `ci.yml`: `main` への push と pull request のたびに Windows、macOS、Linux でテストし、4 プラットフォーム (Linux x86_64、Linux aarch64、Windows x86_64、macOS arm64) をビルドします
+- `release.yml`: タグ `v*` か手動実行でそのタグのリリースを作り、`main` への push では `latest` を更新します。成果物は macOS arm64、Windows x86_64、Linux x86_64、Linux aarch64 の 4 つで、macOS のものは自己署名し、それぞれに `.sha256` を添えます
+- `security.yml`: 週次のセキュリティ保守。見つけたら `[security-fix]` のコミットを積みます
 
 `ci.yml` と `release.yml` はどちらも、このリポジトリと `NaeCqde/unity-asset` を隣どうしにチェックアウトしてから cargo を実行します。
