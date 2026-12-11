@@ -8,11 +8,12 @@ A Rust workspace that reads VRChat avatar bundles and builds `.unitypackage` fil
 
 | Crate | Kind | What it holds |
 |---|---|---|
-| `crates/vrchat-toolkit-cli` | binary `vrchat-toolkit` | `avatar`, `restore`, `map`, `package-read`, `package-unpack` |
+| `crates/vrchat-toolkit-cli` | binary `vrchat-toolkit` | `avatar`, `stats`, `avatar-id`, `set-avatar-id`, `restore`, `map`, `package-read`, `package-unpack` |
 | `crates/vrchat-toolkit-restore` | library | `unity-asset-restore`'s tables with VRChat's SDK scripts and `VRChat/*` shaders merged in |
 | `crates/vrchat-toolkit-api` | library | `reqwest-toolkit` with VRChat's defaults (base URL and `User-Agent`) on top |
+| `crates/vrchat-toolkit-vrca` | library | the avatar ID inside a bundle: read it, and rewrite it with the `CAB-` name that follows; holds the bundle container (block compression and layout) too |
 
-`vrchat-toolkit-api` has no command yet; these five are the whole subcommand surface.
+`vrchat-toolkit-api` has no command yet; these are the whole subcommand surface.
 
 ## Dependencies
 
@@ -23,7 +24,7 @@ The `unity-asset` crates are git dependencies (`git = "https://github.com/NaeCqd
 
 External crates:
 
-- `anyhow` 1.0, `clap` 4.6 (derive), `serde` 1.0, `serde_json` 1.0
+- `anyhow` 1.0, `clap` 4.6 (derive), `serde` 1.0, `serde_json` 1.0, `md4` 0.10, `lz4_flex` 0.14 — the last two give `vrchat-toolkit-vrca` the `CAB-` name (MD4) and a bundle's LZ4 block table
 - `reqwest-toolkit` (git) — the HTTP, the retries and the 429 waits
 - `tokio` 1.54 — the waits in `vrchat-toolkit-api`, the file IO in the CLI
 
@@ -34,12 +35,59 @@ External crates:
 | Command | What it does |
 |---|---|
 | `vrchat-toolkit avatar <bundle>` | resolves each avatar's humanoid bones and `m_TOS` |
+| `vrchat-toolkit stats <bundle>` | VRChat's avatar performance statistics and the Performance Rank they imply, for PC and mobile |
+| `vrchat-toolkit avatar-id <bundle>` | the avatar ID embedded in the bundle, and the platform it was built for |
+| `vrchat-toolkit set-avatar-id <bundle> <new-id> [--out PATH] [--single-block]` | rewrites the avatar ID together with its `CAB-` name (default: `<new-id>.vrca` next to the input, an existing file is never overwritten) |
 | `vrchat-toolkit restore <bundle> [--out FILE] [--assets-dir [DIR]] [--shader-map JSON] [--script-map JSON]` | writes the `.unitypackage` (default `output.unitypackage`); with `--assets-dir` it also writes the project tree (bare flag: `output`), and the names it could not resolve go to stderr |
 | `vrchat-toolkit map <INPUTS>... [--out DIR] [--shader-map JSON] [--script-map JSON]` | write the two tables, scanned from a project folder (`Assets` or above), a `.unitypackage` or a `.zip` (`-` reads a package from stdin) |
 | `vrchat-toolkit package-read <file>` | lists the entries and the structural problems of a package |
 | `vrchat-toolkit package-unpack <file> [--out DIR]` | extracts to `DIR/<guid>/{asset,asset.meta,pathname,preview.png}` (default `output`) |
 
 An input is a bundle (`.vrca`, `.unity3d`, `.bundle`, `.bytes`, `.ab`), a `.unitypackage` or a JSON reference map. `-` reads stdin. Without `--out` a command writes `output.<ext>` for a file and `output/` for a directory; `--out -` streams to stdout (not with `--json`).
+
+### What `avatar-id` reads
+
+The avatar ID the bundle carries (`avtr_` plus a UUID, 41 bytes) and the platform it was built for. The ID sits in the `PipelineManager`'s `blueprintId` and in the prefab and asset names; the scan at upload compares it with the avatar record, so a bundle with no ID and a bundle with several are failures (exit code 3), not a guess. The platform comes from the `BuildTarget` in the header of the serialized file (5 and 19 Windows, 13 Android, 9 iOS), and is `null` when it cannot be read.
+
+`--json` returns `bundle`, `avatarId` and `platform` (`windows` / `android` / `ios` / `null`).
+
+### What `set-avatar-id` rewrites
+
+The avatar ID, and with it Unity's serialized-file name `CAB-`: the MD4 of `prefab-id-v1_<id>_<build>.prefab.unity3d`, which the scan checks. Both are the same length everywhere, so they are replaced where they stand in the bytes and the layout does not move. The rewritten stream is verified before it is packed again (no old ID or `CAB-` left, as many new IDs as were replaced), and only the blocks that changed are compressed anew.
+
+- `--out PATH` names the file (`-` writes it to stdout; never together with `--json`). Without it the bundle goes next to the input as `<new-id>.vrca`, and when that exists `<new-id> (1).vrca`, `(2)`, … so an existing file is never overwritten
+- `--single-block` merges the blocks into the single LZMA block Unity writes; without it only the changed blocks are re-encoded
+- The new ID is checked before anything is done (`not an avatar ID: ...`). A bundle with no ID or several, and a bundle without a `CAB-` name, fail too
+
+`--json` returns `bundle`, `out`, `oldId`, `newId`, `oldCab`, `newCab`, `buildNumber`, `idReplacements`, `cabReplacements` and `singleBlock`.
+
+### What `stats` counts
+
+`stats` reports VRChat's avatar performance statistics from the bundle alone and derives the Performance Rank from the official limits. No VRChat account, no network, no Unity. The limits are copied row for row from <https://creators.vrchat.com/avatars/avatar-performance-ranking-system/> (fetched 2026-12-11; the PC table and the mobile table).
+
+- Scope: the avatar only. Of the bundle's `Avatar`s, the outermost one with the most GameObjects under it is taken and every component on its `Transform` subtree counts (the Animator's position is not consulted). With no `Avatar` at all the whole bundle is counted and the output says `scope: bundle`.
+- Disabled GameObjects and components count too: nothing is filtered by `m_IsActive` or `enabled`, as the page requires.
+- Triangles: `indexCount / 3` summed over `m_SubMeshes` of the meshes the avatar's renderers use; unreferenced meshes do not count.
+- `Bounds Size`: the union of the renderers' local AABBs, carried through the transform hierarchy's world matrix, printed as `WxHxD` in metres.
+- `Bones`: the union of `m_HumanDescription.m_Skeleton` and every skinned mesh's `m_Skin`, de-duplicated by path id.
+- PhysBones: MonoBehaviours whose `m_Script` resolves to a `MonoScript` classed `VRCPhysBone` / `VRCPhysBoneCollider`. Affected transforms are the subtree of a bone's root minus the subtrees of its `ignoreTransforms`. A MonoBehaviour whose script name cannot be resolved is counted in `unknownScripts` and never guessed.
+- Constraints: any resolved class ending in `Constraint` (Unity's own and VRChat's `VRCParentConstraint` and the like); `Constraint Depth` is the longest chain of constrained transforms (a cycle is cut, not followed).
+- `Raycasts`: MonoBehaviours whose `m_Script` resolves to the class name `VRCRaycast`. The page does not say whether the stat counts rays or components, so this counts components; that reading is listed in `assumptions` in the JSON. Footnote 2 of the page caps `VRCRaycast` at 80 components per avatar on every platform, so the text output adds a warning line above that.
+- `Total Cloth Vertices`: the sum of `m_VertexData.m_VertexCount` over the meshes of the `SkinnedMeshRenderer` on each GameObject that carries a `Cloth` (the `Cloth` component itself stores no vertex list).
+
+Three stats are estimates and are listed in `estimated`:
+
+- `Texture Memory`: the size the bundle records for each texture the avatar's materials use (`m_CompleteImageSize`, the imported data itself). A Crunch format is sized as the format it expands to (DXT1 / DXT5 / ETC_RGB4 / ETC_RGBA8), and a texture with mips (`m_MipCount > 1`) counts 4/3 of it. This approximates what Unity allocates and does not see the 2× between, say, BC7 and DXT1.
+- `PhysBones Collision Check Count`: affected transforms × that bone's colliders. VRChat does not document its own figure, so this is a formula, not a measurement.
+- `Forwarded Parameters`: the distinct non-empty values of the `parameter` field (`m_Parameter` on some bundles) that the avatar's components carry, trimmed — PhysBones and Contacts both name the parameter they write. The page does not define the stat, so this is a formula, not a measurement.
+
+One stat cannot be read from a bundle: `Face Tracking Operations` (it needs VRChat's own face-tracking data). It is `null` in the JSON and `not readable from a bundle` in the text.
+
+The overall rank is the **worst** single stat: at or below the Excellent limit is Excellent, above Excellent but within Good is Good, and so on; above the Poor limit is Very Poor (unbounded). The counting was checked against VRChat's own rank for 15 avatars of one account, PC and mobile, 30 ranks in all, and agrees with every one. `--json` returns one document with `scope`, `bundle`, `stats`, `estimated`, `assumptions` (each stat whose definition had to be read one way, and that reading), `ranks` (`pc` / `mobile`), `worst` (the name of the stat that set each rank), `limits` (the URL above) and `unknownScripts`. The text output prints the two overall ranks, one aligned line per stat with the rank it alone gives and the next limit, then the combinations that multiply cost.
+
+```sh
+vrchat-toolkit stats avatar.vrca --json
+```
 
 ### What `restore` writes
 
@@ -114,6 +162,16 @@ It lives in `crates/unity-asset-rig` of `unity-asset`. `resolve_humanoid(&Avatar
 ### unity-asset-restore (`unity-asset`, was `unity-export`)
 
 It lives in `crates/unity-asset-restore` of `unity-asset`. Its API sits behind the `export` feature (`json`, `trivial` and `tables` too) and is off by default. `export(&Bundle, bundle_name: &str, &Options) -> Result<Exported>` is the entry point of one export. `Options` holds the shader and script tables (`RefMap`). `Exported` holds `package` (ready for `Package::write`) and `report`.
+
+### vrchat-toolkit-vrca
+
+It lives in `crates/vrchat-toolkit-vrca`. It owns the avatar ID inside a bundle — reading it, and rewriting it together with the `CAB-` name — including the container side (how the blocks are compressed and laid out).
+
+- `avatar_id(&[u8]) -> Result<String>` / `platform(&[u8]) -> Option<Platform>` — the bundle's ID and the platform it was built for (`Platform::Windows` / `Android` / `Ios`)
+- `is_avatar_id(&str) -> bool`, `cab_name(id, build_number) -> String` — the shape of an ID, and `CAB-` plus the MD4 of the bundle name
+- `rewrite(&[u8], &Options) -> Result<(Vec<u8>, Report)>` — rewrites the ID (`Options::new_id`; `None` only re-encodes) and the `CAB-` name, and rebuilds the blocks: `Options::single_block` merges them into one, `Options::lzma_preset` sets the compression of the changed blocks (2 by default)
+- `Report` — the old and new ID, the `CAB-` names before and after, the build number and how many replacements were made
+- `fixtures` — bundles built from scratch for tests (`avatar_bundle()`, `android_avatar_bundle()`, `OLD`, `NEW`)
 
 ### vrchat-toolkit-api
 

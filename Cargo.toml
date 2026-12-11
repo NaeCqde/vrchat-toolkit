@@ -4,6 +4,8 @@ members = [
     "crates/vrchat-toolkit-cli",
     "crates/vrchat-toolkit-api",
     "crates/vrchat-toolkit-restore",
+    "crates/vrchat-toolkit-viewer",
+    "crates/vrchat-toolkit-vrca",
 ]
 
 [workspace.package]

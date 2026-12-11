@@ -53,6 +53,45 @@ pub enum Cmd {
         /// The bundle (`-` = stdin).
         bundle: PathBuf,
     },
+    /// Avatars: VRChat's performance statistics and the rank they imply.
+    Stats {
+        /// The bundle (`-` = stdin).
+        bundle: PathBuf,
+    },
+    /// Avatars: the VRChat avatar ID embedded in the bundle and the platform it was built for.
+    AvatarId {
+        /// The bundle (`-` = stdin).
+        bundle: PathBuf,
+    },
+    /// Avatars: rewrite the embedded avatar ID, and the `CAB-` name that follows it.
+    SetAvatarId {
+        /// The bundle (`-` = stdin).
+        bundle: PathBuf,
+        /// The ID to write (`avtr_` + UUID).
+        new_id: String,
+        /// Where to write the rewritten bundle (default: `<new-id>.vrca` next to the input; `-` = stdout).
+        #[arg(long)]
+        out: Option<Out>,
+        /// Merge the blocks into the single LZMA block Unity produces, instead of re-encoding only
+        /// the blocks that changed.
+        #[arg(long)]
+        single_block: bool,
+    },
+    /// Show the avatar in 3D: a PNG snapshot with `--out`, else an interactive window.
+    #[cfg(feature = "viewer")]
+    View {
+        /// The bundle (`-` = stdin).
+        bundle: PathBuf,
+        /// Write a PNG snapshot here instead of opening a window (`-` = stdout).
+        #[arg(long, value_name = "file.png")]
+        out: Option<Out>,
+        /// The PNG's width in pixels (default: 960; needs `--out`).
+        #[arg(long, value_name = "px")]
+        width: Option<u32>,
+        /// The PNG's height in pixels (default: 960; needs `--out`).
+        #[arg(long, value_name = "px")]
+        height: Option<u32>,
+    },
     /// Write the bundle as a `.unitypackage`, and with `--assets-dir` also as a project tree.
     Restore {
         /// The bundle (`-` = stdin).
@@ -109,6 +148,11 @@ impl Cmd {
     pub fn name(&self) -> &'static str {
         match self {
             Cmd::Avatar { .. } => "avatar",
+            Cmd::AvatarId { .. } => "avatar-id",
+            Cmd::SetAvatarId { .. } => "set-avatar-id",
+            Cmd::Stats { .. } => "stats",
+            #[cfg(feature = "viewer")]
+            Cmd::View { .. } => "view",
             Cmd::Restore { .. } => "restore",
             Cmd::PackageRead { .. } => "package-read",
             Cmd::PackageUnpack { .. } => "package-unpack",

@@ -39,6 +39,31 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tokio::io::AsyncWriteExt;
 
+/// Where the rewritten bundle goes, checked against the output rules of `--json`.
+///
+/// `None` means "next to the input", which the command works out once the input is read.
+fn bundle_out(out: Option<&Out>, json: bool) -> Result<Option<Out>> {
+    match (out, json) {
+        (Some(Out::Stdout), true) => Err(Error::usage(
+            "--out - puts the rewritten bundle on stdout, where --json needs its document",
+            "pass --out <file> or drop --json",
+        )),
+        (Some(out), _) => Ok(Some(out.clone())),
+        (None, _) => Ok(None),
+    }
+}
+
+/// The new avatar ID, checked before anything is read: a bad one fails the way the library does.
+fn checked_id(new_id: &str) -> Result<()> {
+    if vrchat_toolkit_vrca::is_avatar_id(new_id) {
+        return Ok(());
+    }
+    Err(Error::new(
+        Kind::Input,
+        anyhow::anyhow!("not an avatar ID: {new_id}"),
+    ))
+}
+
 /// Where the produced `.unitypackage` goes, checked against the output rules of `--json`.
 fn package_out(out: Option<&Out>, json: bool) -> Result<Out> {
     match (out, json) {
@@ -108,6 +133,47 @@ async fn run(cli: &Cli) -> Result<Payload> {
         Cmd::Avatar { bundle } => {
             let bundle = input::read(bundle, Format::Bundle, forced, "the bundle", &stdin).await?;
             cmd::avatar::run(&bundle)
+        }
+        Cmd::AvatarId { bundle } => {
+            let bundle = input::read(bundle, Format::Bundle, forced, "the bundle", &stdin).await?;
+            cmd::avatar_id::run(&bundle)
+        }
+        Cmd::SetAvatarId {
+            bundle,
+            new_id,
+            out,
+            single_block,
+        } => {
+            // The output rules and the new ID come first: they must fail before stdin is read.
+            let out = bundle_out(out.as_ref(), cli.json)?;
+            checked_id(new_id)?;
+            let bundle = input::read(bundle, Format::Bundle, forced, "the bundle", &stdin).await?;
+            cmd::set_avatar_id::run(cmd::set_avatar_id::Args {
+                bundle: &bundle,
+                new_id,
+                out: out.as_ref(),
+                single_block: *single_block,
+            })
+            .await
+        }
+        Cmd::Stats { bundle } => {
+            let bundle = input::read(bundle, Format::Bundle, forced, "the bundle", &stdin).await?;
+            cmd::stats::run(&bundle)
+        }
+        #[cfg(feature = "viewer")]
+        Cmd::View {
+            bundle,
+            out,
+            width,
+            height,
+        } => {
+            let bundle = input::read(bundle, Format::Bundle, forced, "the bundle", &stdin).await?;
+            cmd::view::run(cmd::view::Args {
+                bundle: &bundle,
+                out: out.as_ref(),
+                width: *width,
+                height: *height,
+            })
         }
         Cmd::Restore {
             bundle,

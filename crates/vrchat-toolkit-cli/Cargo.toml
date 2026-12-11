@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["viewer"]
+# The `view` subcommand and with it the 3D renderer (a window and PNG snapshots).
+viewer = ["dep:vrchat-toolkit-viewer"]
+
 [[bin]]
 name = "vrchat-toolkit"
 path = "src/main.rs"
@@ -20,3 +25,5 @@ unity-asset-model = { git = "https://github.com/NaeCqde/unity-asset", branch = "
 unity-asset-package = { git = "https://github.com/NaeCqde/unity-asset", branch = "main" }
 unity-asset-rig = { git = "https://github.com/NaeCqde/unity-asset", branch = "main" }
 vrchat-toolkit-restore = { path = "../vrchat-toolkit-restore" }
+vrchat-toolkit-viewer = { path = "../vrchat-toolkit-viewer", optional = true }
+vrchat-toolkit-vrca = { path = "../vrchat-toolkit-vrca" }

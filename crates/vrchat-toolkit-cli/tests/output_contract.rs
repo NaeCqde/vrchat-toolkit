@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
+use vrchat_toolkit_vrca::fixtures::{avatar_bundle, NEW, OLD};
 
 /// The sample avatar bundle the end-to-end runs use.
 const SAMPLE_B: &str = "/tmp/sm4task/sample_b.bundle";
@@ -149,6 +150,66 @@ fn out_dash_puts_the_file_bytes_on_stdout() {
     );
     let both = run(&["restore", SAMPLE_B, "--out", "-", "--json"]);
     assert_eq!(both.status.code(), Some(2), "both cannot own stdout");
+}
+
+/// `avatar-id` and `set-avatar-id` follow the same contract, on a bundle built from the library's
+/// fixtures (so this run never needs the sample bundle).
+#[test]
+fn the_avatar_id_commands_keep_the_contract() {
+    let dir = scratch("avatar-id");
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let bundle = dir.join("old.vrca");
+    std::fs::write(&bundle, avatar_bundle()).expect("fixture bundle");
+    let bundle_s = bundle.to_str().expect("utf-8 path").to_owned();
+
+    // Human mode: the ID and the platform on stderr, nothing at all on stdout.
+    let out = run(&["avatar-id", &bundle_s]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(out.stdout.is_empty(), "stdout: {:?}", out.stdout);
+    assert!(stderr(&out).contains(OLD), "{}", stderr(&out));
+
+    // `--json`: one document, one line, and a quiet stderr.
+    let out = run(&["--json", "avatar-id", &bundle_s]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
+    assert!(text.ends_with('\n'), "a document ends with one newline");
+    assert_eq!(text.lines().count(), 1, "one document, not several lines");
+    let doc: serde_json::Value = serde_json::from_str(&text).expect("one JSON document");
+    assert_eq!(doc["bundle"], bundle_s);
+    assert_eq!(doc["avatarId"], OLD);
+    assert!(out.stderr.is_empty(), "--json leaves stderr quiet");
+
+    // `set-avatar-id` writes next to the input and says what it replaced, on stderr.
+    let out = run(&["set-avatar-id", &bundle_s, NEW]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(out.stdout.is_empty(), "stdout: {:?}", out.stdout);
+    let report = stderr(&out);
+    assert!(report.contains(OLD) && report.contains(NEW), "{report}");
+    assert!(report.contains("CAB-"), "{report}");
+
+    // `--out -` puts the rewritten bundle on stdout, with the report on stderr, and never with `--json`.
+    let out = run(&["set-avatar-id", &bundle_s, NEW, "--out", "-"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        out.stdout.starts_with(b"UnityFS\0"),
+        "the payload is a bundle"
+    );
+    assert!(
+        stderr(&out).contains("wrote the bundle to stdout"),
+        "{}",
+        stderr(&out)
+    );
+    let both = run(&["set-avatar-id", &bundle_s, NEW, "--out", "-", "--json"]);
+    assert_eq!(both.status.code(), Some(2), "both cannot own stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&both.stdout),
+        "{\"error\":\"please read stderr\"}\n"
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&both.stderr).expect("the envelope is one JSON document");
+    assert_eq!(doc["error"]["kind"], "usage");
+    assert_eq!(doc["error"]["command"], "set-avatar-id");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Help and version are human text like everything else.

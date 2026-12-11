@@ -1,0 +1,18 @@
+[package]
+name = "vrchat-toolkit-viewer"
+description = "Pure-Rust software renderer for avatar bundles: interactive 3D viewport and offscreen PNG render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+log = "0.4"
+# The PNG snapshot: the same encoder and the same version as the app the renderer was moved from,
+# so the bytes of a render stay identical.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+png = "=0.18.1"
+# The interactive window; the renderer itself does not need it.
+eframe = "0.29.1"
+unity-asset-io = { git = "https://github.com/NaeCqde/unity-asset", branch = "main", default-features = false }
