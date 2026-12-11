@@ -91,7 +91,7 @@ The avatar ID, and with it Unity's serialized-file name `CAB-`: the MD4 of `pref
 Three stats are estimates and are listed in `estimated`:
 
 - `Texture Memory`: the size the bundle records for each texture the avatar's materials use (`m_CompleteImageSize`, the imported data itself). A Crunch format is sized as the format it expands to (DXT1 / DXT5 / ETC_RGB4 / ETC_RGBA8), and a texture with mips (`m_MipCount > 1`) counts 4/3 of it. This approximates what Unity allocates and does not see the 2× between, say, BC7 and DXT1.
-- `PhysBones Collision Check Count`: affected transforms × that bone's colliders. VRChat does not document its own figure, so this is a formula, not a measurement.
+- `PhysBones Collision Check Count`: affected transforms × the colliders under that bone. VRChat does not document its own figure, so this is a formula, not a measurement. Multiplying by every collider in the avatar was tried too and rejected: it disagrees with VRChat's rank on 2 of 126 comparisons (avatars whose colliders sit outside the chains), dropping a Medium and a Poor to Very Poor.
 - `Forwarded Parameters`: the distinct non-empty values of the `parameter` field (`m_Parameter` on some bundles) that the avatar's components carry, trimmed — PhysBones and Contacts both name the parameter they write. The page does not define the stat, so this is a formula, not a measurement.
 
 One stat cannot be read from a bundle: `Face Tracking Operations` (it needs VRChat's own face-tracking data). It is `null` in the JSON and `not readable from a bundle` in the text.
