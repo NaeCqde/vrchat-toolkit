@@ -2,18 +2,29 @@
 
 English | [日本語](README.md)
 
-A Rust workspace that reads VRChat avatar bundles and builds `.unitypackage` files. The `vrchat-toolkit` command inspects a bundle's rigs and exports the bundle as a `.unitypackage` a Unity project can import.
+A Rust workspace that reads VRChat avatar bundles, builds `.unitypackage` files and draws them in 3D. The `vrchat-toolkit` command inspects a bundle's rigs, exports the bundle as a `.unitypackage` a Unity project can import, and renders a snapshot of it. Neither Unity nor the VRChat SDK is needed.
 
 ## Crates
 
 | Crate | Kind | What it holds |
 |---|---|---|
-| `crates/vrchat-toolkit-cli` | binary `vrchat-toolkit` | `avatar`, `stats`, `avatar-id`, `set-avatar-id`, `restore`, `map`, `package-read`, `package-unpack` |
+| `crates/vrchat-toolkit-cli` | binary `vrchat-toolkit` | `avatar`, `stats`, `avatar-id`, `set-avatar-id`, `view`, `restore`, `map`, `package-read`, `package-unpack` |
 | `crates/vrchat-toolkit-restore` | library | `unity-asset-restore`'s tables with VRChat's SDK scripts and `VRChat/*` shaders merged in |
-| `crates/vrchat-toolkit-api` | library | `reqwest-toolkit` with VRChat's defaults (base URL and `User-Agent`) on top |
+| `crates/vrchat-toolkit-viewer` | library | the software renderer that draws a bundle: a Z-buffered rasterizer, PNG snapshots, an interactive `egui` window |
+| `crates/vrchat-toolkit-api` | library | `reqwest-toolkit` with VRChat's defaults (base URL and `User-Agent`) on top; the upload endpoints it serves are typed (`VrchatApi`) |
 | `crates/vrchat-toolkit-vrca` | library | the avatar ID inside a bundle: read it, and rewrite it with the `CAB-` name that follows; holds the bundle container (block compression and layout) too |
 
 `vrchat-toolkit-api` has no command yet; these are the whole subcommand surface.
+
+### Features
+
+`vrchat-toolkit-cli`'s `viewer` feature is on by default: it carries the `view` subcommand and `vrchat-toolkit-viewer` (the renderer and `eframe`), so a machine that needs neither a window nor a PNG builds with `--no-default-features`.
+
+```sh
+cargo build --release                              # with view
+cargo build --release --no-default-features        # the CLI alone (no view)
+cargo build --release -p vrchat-toolkit-viewer     # the renderer alone
+```
 
 ## Dependencies
 
@@ -27,6 +38,7 @@ External crates:
 - `anyhow` 1.0, `clap` 4.6 (derive), `serde` 1.0, `serde_json` 1.0, `md4` 0.10, `lz4_flex` 0.14 — the last two give `vrchat-toolkit-vrca` the `CAB-` name (MD4) and a bundle's LZ4 block table
 - `reqwest-toolkit` (git) — the HTTP, the retries and the 429 waits
 - `tokio` 1.54 — the waits in `vrchat-toolkit-api`, the file IO in the CLI
+- `image` 0.25.10 (only its `png` feature) with `png` 0.18.1 (pinned with `=0.18.1`) and `eframe` 0.29.1 — `view`'s PNG and window; `png` is pinned so that the same input yields the same bytes
 
 ## Commands
 
@@ -38,6 +50,7 @@ External crates:
 | `vrchat-toolkit stats <bundle>` | VRChat's avatar performance statistics and the Performance Rank they imply, for PC and mobile |
 | `vrchat-toolkit avatar-id <bundle>` | the avatar ID embedded in the bundle, and the platform it was built for |
 | `vrchat-toolkit set-avatar-id <bundle> <new-id> [--out PATH] [--single-block]` | rewrites the avatar ID together with its `CAB-` name (default: `<new-id>.vrca` next to the input, an existing file is never overwritten) |
+| `vrchat-toolkit view <bundle> [--out FILE.png] [--width px] [--height px]` | draws it in 3D; with `--out` it writes a PNG and stops, without it an interactive window opens |
 | `vrchat-toolkit restore <bundle> [--out FILE] [--assets-dir [DIR]] [--shader-map JSON] [--script-map JSON]` | writes the `.unitypackage` (default `output.unitypackage`); with `--assets-dir` it also writes the project tree (bare flag: `output`), and the names it could not resolve go to stderr |
 | `vrchat-toolkit map <INPUTS>... [--out DIR] [--shader-map JSON] [--script-map JSON]` | write the two tables, scanned from a project folder (`Assets` or above), a `.unitypackage` or a `.zip` (`-` reads a package from stdin) |
 | `vrchat-toolkit package-read <file>` | lists the entries and the structural problems of a package |
@@ -55,7 +68,7 @@ The avatar ID the bundle carries (`avtr_` plus a UUID, 41 bytes) and the platfor
 
 The avatar ID, and with it Unity's serialized-file name `CAB-`: the MD4 of `prefab-id-v1_<id>_<build>.prefab.unity3d`, which the scan checks. Both are the same length everywhere, so they are replaced where they stand in the bytes and the layout does not move. The rewritten stream is verified before it is packed again (no old ID or `CAB-` left, as many new IDs as were replaced), and only the blocks that changed are compressed anew.
 
-- `--out PATH` names the file (`-` writes it to stdout; never together with `--json`). Without it the bundle goes next to the input as `<new-id>.vrca`, and when that exists `<new-id> (1).vrca`, `(2)`, … so an existing file is never overwritten
+- `--out PATH` names the file (`-` writes it to stdout; never together with `--json`). Without it the bundle goes next to the input as `<new-id>.vrca`, and when that exists `<new-id> (2).vrca`, `(3)`, … so an existing file is never overwritten (the same numbering the avatar uploader uses)
 - `--single-block` merges the blocks into the single LZMA block Unity writes; without it only the changed blocks are re-encoded
 - The new ID is checked before anything is done (`not an avatar ID: ...`). A bundle with no ID or several, and a bundle without a `CAB-` name, fail too
 
@@ -88,6 +101,18 @@ The overall rank is the **worst** single stat: at or below the Excellent limit i
 ```sh
 vrchat-toolkit stats avatar.vrca --json
 ```
+
+### What `view` draws
+
+It walks the bundle's scene graph, gathers the `MeshRenderer`s and `SkinnedMeshRenderer`s and rasterizes their vertices on the CPU (Z buffer, back-face culling; a material's colour comes from `_Color` and `_ColorDim`, else a default). Lighting is a key light, a fill light, a hemispherical ambient and a rim; no texture is sampled. There is no texture, no shadow and no skinning, so it is for checking shape and colour. In the window, drag to rotate, scroll to zoom, and switch between `ViewPreset`s (Front, Back, Left, Right and the rest).
+
+```sh
+vrchat-toolkit view avatar.vrca --out out.png --width 480 --height 480 --json
+```
+
+`--json` returns `bundle`, `unityVersion`, `meshes` (how many meshes the bundle has), `activeMeshes` (how many were drawn), `submeshes`, `triangles`, `vertices`, `bounds` (`min`/`max`), `width`, `height` and `png` (where it was written; only with `--out`).
+
+The same input and the same binary give a byte-identical PNG. `--width` / `--height` apply only with `--out` and default to 960; a size outside 64 to 960 is clamped into it.
 
 ### What `restore` writes
 
@@ -163,6 +188,19 @@ It lives in `crates/unity-asset-rig` of `unity-asset`. `resolve_humanoid(&Avatar
 
 It lives in `crates/unity-asset-restore` of `unity-asset`. Its API sits behind the `export` feature (`json`, `trivial` and `tables` too) and is off by default. `export(&Bundle, bundle_name: &str, &Options) -> Result<Exported>` is the entry point of one export. `Options` holds the shader and script tables (`RefMap`). `Exported` holds `package` (ready for `Package::write`) and `report`.
 
+### vrchat-toolkit-viewer
+
+It lives in `crates/vrchat-toolkit-viewer`: reading a bundle, building the `Scene`, and drawing it to a PNG or a window are all here. The window (`eframe`) is a dependency of this crate, but the drawing itself does not need one.
+
+- `load_scene_from_path(&Path) -> Result<Scene>` / `load_scene_from_bytes(&[u8], label: &str) -> Result<Scene>` — build the scene graph; a `Scene` holds `RenderSubMesh`es (vertices, normals, triangles, material colours) plus `bounds`, `unity_version` and the totals (`meshes`, `submeshes`, `triangles`, `vertices`)
+- `render_scene_to_png(&Scene, &Path, width: u32, height: u32)` / `render_scene_to_png_bytes(&Scene, width, height) -> Result<Vec<u8>>` — draw offscreen
+- `render_file_to_png(path, &Path, width, height)` / `render_bytes_to_png(&[u8], label, &Path, width, height)` — from reading to drawing in one call
+- `Camera`, `ViewPreset`, `RenderOptions` — the view point, the presets (front, side, back and so on), the background colour and supersampling
+- `PreviewWindow`, `run_standalone(PathBuf)`, `run_scene(Scene, label: &str)` — the interactive window
+- `f16_to_f32(bits: u16) -> f32` — for reading half-precision vertex attributes
+
+The renderer reads the serialized files through `unity-asset-io`'s `Value`. Vertex attributes are picked up by following the channels in `m_VertexData` (stream, offset, format, dimension), and `f32`, `f16` and normalized integers all read. A bundle without type trees cannot be read for meshes and is wrapped in `this bundle carries no type trees: its meshes cannot be read` (an uploaded VRChat avatar does carry them).
+
 ### vrchat-toolkit-vrca
 
 It lives in `crates/vrchat-toolkit-vrca`. It owns the avatar ID inside a bundle — reading it, and rewriting it together with the `CAB-` name — including the container side (how the blocks are compressed and laid out).
@@ -204,14 +242,14 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-There are 50 tests, and 13 more for `upload_file` / `upload_path`. A test that needs a sample bundle skips itself when `/tmp/sm4task/sample_a.bundle` and `/tmp/sm4task/sample_b.bundle` are missing.
+There are 105 tests (CLI 41, `vrchat-toolkit-api` 45, `vrchat-toolkit-restore` 3, `vrchat-toolkit-vrca` 12, `vrchat-toolkit-viewer` 4). A test that needs a sample bundle skips itself when `/tmp/sm4task/sample_a.bundle` and `/tmp/sm4task/sample_b.bundle` are missing.
 
 Release builds use `lto = true` and `codegen-units = 1`.
 
 ## CI
 
 - `ci.yml`: on every push and pull request, tests on Windows, macOS and Linux, then builds four platforms (Linux x86_64, Linux aarch64, Windows x86_64, macOS arm64)
-- `release.yml`: a `v*` tag or a manual run releases that tag; a push to `main` updates `latest`. The artifacts are macOS arm64, Windows x86_64 and Linux x86_64; the macOS one is self-signed and each file gets a `.sha256`
+- `release.yml`: a `v*` tag or a manual run releases that tag; a push to `main` updates `latest`. The artifacts are macOS arm64, Windows x86_64, Linux x86_64 and Linux aarch64; the macOS one is self-signed and each file gets a `.sha256`
 - `security.yml`: the weekly security maintenance
 
 `ci.yml` and `release.yml` both check this repository and `NaeCqde/unity-asset` out side by side before running cargo.
