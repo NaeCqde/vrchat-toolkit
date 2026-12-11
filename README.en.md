@@ -49,7 +49,7 @@ External crates:
 | `vrchat-toolkit avatar <bundle>` | resolves each avatar's humanoid bones and `m_TOS` |
 | `vrchat-toolkit stats <bundle>` | VRChat's avatar performance statistics and the Performance Rank they imply, for PC and mobile |
 | `vrchat-toolkit avatar-id <bundle>` | the avatar ID embedded in the bundle, and the platform it was built for |
-| `vrchat-toolkit set-avatar-id <bundle> <new-id> [--out PATH] [--single-block]` | rewrites the avatar ID together with its `CAB-` name (default: `<new-id>.vrca` next to the input, an existing file is never overwritten) |
+| `vrchat-toolkit set-avatar-id <bundle> <new-id> [--clear] [--out PATH] [--single-block]` | rewrites the avatar ID together with its `CAB-` name (`--clear` takes the ID out; default: `<new-id>.vrca` next to the input, an existing file is never overwritten) |
 | `vrchat-toolkit view <bundle> [--out FILE.png] [--width px] [--height px]` | draws it in 3D; with `--out` it writes a PNG and stops, without it an interactive window opens |
 | `vrchat-toolkit restore <bundle> [--out FILE] [--assets-dir [DIR]] [--shader-map JSON] [--script-map JSON]` | writes the `.unitypackage` (default `output.unitypackage`); with `--assets-dir` it also writes the project tree (bare flag: `output`), and the names it could not resolve go to stderr |
 | `vrchat-toolkit map <INPUTS>... [--out DIR] [--shader-map JSON] [--script-map JSON]` | write the two tables, scanned from a project folder (`Assets` or above), a `.unitypackage` or a `.zip` (`-` reads a package from stdin) |
@@ -60,7 +60,7 @@ An input is a bundle (`.vrca`, `.unity3d`, `.bundle`, `.bytes`, `.ab`), a `.unit
 
 ### What `avatar-id` reads
 
-The avatar ID the bundle carries (`avtr_` plus a UUID, 41 bytes) and the platform it was built for. The ID sits in the `PipelineManager`'s `blueprintId` and in the prefab and asset names; the scan at upload compares it with the avatar record, so a bundle with no ID and a bundle with several are failures (exit code 3), not a guess. The platform comes from the `BuildTarget` in the header of the serialized file (5 and 19 Windows, 13 Android, 9 iOS), and is `null` when it cannot be read.
+The avatar ID the bundle carries (`avtr_` plus a UUID, 41 bytes) and the platform it was built for. The ID sits in the `PipelineManager`'s `blueprintId` and in the prefab and asset names, and the scan at upload compares it with the avatar record. A bundle with no ID is `none`, not a failure (`null` under `--json`), and the nil UUID `set-avatar-id --clear` writes (`avtr_00000000-0000-0000-0000-000000000000`) reads as no ID too; only a bundle with several different IDs is a failure (exit code 3). The platform comes from the `BuildTarget` in the header of the serialized file (5 and 19 Windows, 13 Android, 9 iOS), and is `null` when it cannot be read.
 
 `--json` returns `bundle`, `avatarId` and `platform` (`windows` / `android` / `ios` / `null`).
 
@@ -70,9 +70,10 @@ The avatar ID, and with it Unity's serialized-file name `CAB-`: the MD4 of `pref
 
 - `--out PATH` names the file (`-` writes it to stdout; never together with `--json`). Without it the bundle goes next to the input as `<new-id>.vrca`, and when that exists `<new-id> (2).vrca`, `(3)`, … so an existing file is never overwritten (the same numbering the avatar uploader uses)
 - `--single-block` merges the blocks into the single LZMA block Unity writes; without it only the changed blocks are re-encoded
+- `--clear` takes the ID out. An empty string would change the length of the bundle name and with it of the `CAB-` name, so the nil UUID (`avtr_00000000-0000-0000-0000-000000000000`) is written where the ID stood instead: still 41 bytes, so the layout does not move, and `avatar-id` reads it as `none`. Writing an ID into such a bundle works, so clearing is reversible. A bundle that carries no ID at all cannot be given one: its name would have to grow, which moves every object after it (that needs the bundle written again, not rewritten)
 - The new ID is checked before anything is done (`not an avatar ID: ...`). A bundle with no ID or several, and a bundle without a `CAB-` name, fail too
 
-`--json` returns `bundle`, `out`, `oldId`, `newId`, `oldCab`, `newCab`, `buildNumber`, `idReplacements`, `cabReplacements` and `singleBlock`.
+`--json` returns `bundle`, `out`, `oldId`, `newId`, `oldCab`, `newCab`, `buildNumber`, `idReplacements`, `cabReplacements`, `cleared` and `singleBlock`.
 
 ### What `stats` counts
 

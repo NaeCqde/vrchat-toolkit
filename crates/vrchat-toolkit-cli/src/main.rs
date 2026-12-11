@@ -141,16 +141,20 @@ async fn run(cli: &Cli) -> Result<Payload> {
         Cmd::SetAvatarId {
             bundle,
             new_id,
+            clear,
             out,
             single_block,
         } => {
             // The output rules and the new ID come first: they must fail before stdin is read.
             let out = bundle_out(out.as_ref(), cli.json)?;
-            checked_id(new_id)?;
+            if let Some(new_id) = new_id {
+                checked_id(new_id)?;
+            }
             let bundle = input::read(bundle, Format::Bundle, forced, "the bundle", &stdin).await?;
             cmd::set_avatar_id::run(cmd::set_avatar_id::Args {
                 bundle: &bundle,
-                new_id,
+                new_id: new_id.as_deref(),
+                clear: *clear,
                 out: out.as_ref(),
                 single_block: *single_block,
             })

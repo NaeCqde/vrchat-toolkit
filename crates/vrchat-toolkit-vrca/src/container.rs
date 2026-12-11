@@ -147,12 +147,24 @@ pub fn assemble(
     if header.version >= 7 {
         align(&mut out);
     }
-    out.extend_from_slice(&info_packed);
-    if header.flags & FLAG_INFO_PADDING != 0 {
-        align(&mut out);
-    }
-    for bytes in &packed {
-        out.extend_from_slice(bytes);
+    // A bundle that keeps the block table at the end of the file (flag 0x80, which Unity 6 sets)
+    // writes the blocks first and the table after them; the other way round everywhere else.
+    if header.flags & FLAG_INFO_AT_END != 0 {
+        for bytes in &packed {
+            out.extend_from_slice(bytes);
+        }
+        if header.flags & FLAG_INFO_PADDING != 0 {
+            align(&mut out);
+        }
+        out.extend_from_slice(&info_packed);
+    } else {
+        out.extend_from_slice(&info_packed);
+        if header.flags & FLAG_INFO_PADDING != 0 {
+            align(&mut out);
+        }
+        for bytes in &packed {
+            out.extend_from_slice(bytes);
+        }
     }
     let total = out.len() as u64;
     out[size_pos..size_pos + 8].copy_from_slice(&total.to_be_bytes());
@@ -164,6 +176,9 @@ const SIGNATURE: &[u8] = b"UnityFS\0";
 
 /// The block table is padded to 16 bytes when the bundle says so.
 const FLAG_INFO_PADDING: u32 = 0x200;
+
+/// The block table sits at the end of the file, after the blocks (what Unity 6 writes).
+const FLAG_INFO_AT_END: u32 = 0x80;
 
 /// The compressed bytes of block `index` as they were read, when that block still holds exactly
 /// `chunk` and is still LZMA: writing it back as it came saves compressing a block nothing changed.

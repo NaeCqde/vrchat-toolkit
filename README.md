@@ -63,7 +63,7 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 | `vrchat-toolkit avatar <bundle>` | アバターごとに humanoid のボーンと `m_TOS` を解決する |
 | `vrchat-toolkit stats <bundle>` | アバターのパフォーマンス統計と、そこから決まる Performance Rank(PC と mobile)を出す |
 | `vrchat-toolkit avatar-id <bundle>` | バンドルに入っているアバター ID と、ビルドされたプラットフォームを出す |
-| `vrchat-toolkit set-avatar-id <bundle> <new-id> [--out PATH] [--single-block]` | アバター ID を `CAB-` の名前ごと書き換える(既定は入力の隣に `<new-id>.vrca`、既存のファイルは上書きしない) |
+| `vrchat-toolkit set-avatar-id <bundle> <new-id> [--clear] [--out PATH] [--single-block]` | アバター ID を `CAB-` の名前ごと書き換える(`--clear` は ID を消す。既定は入力の隣に `<new-id>.vrca`、既存のファイルは上書きしない) |
 | `vrchat-toolkit view <bundle> [--out FILE.png] [--width px] [--height px]` | 3D で描く。`--out` を付けると PNG を書いて終わり、付けないと対話ウィンドウを開く |
 | `vrchat-toolkit restore <bundle> [--out FILE] [--assets-dir [DIR]] [--shader-map JSON] [--script-map JSON]` | `.unitypackage` を書き出す（既定 `output.unitypackage`）。`--assets-dir` を付けたときだけプロジェクトツリーも書き出す（DIR を省くと `output`）。解決できなかった名前は stderr に列挙する |
 | `vrchat-toolkit map <INPUTS>... [--out DIR] [--shader-map JSON] [--script-map JSON]` | 対応表を作る。入力はプロジェクトの `Assets` 以上のフォルダ、`.unitypackage`、`.zip`(`-` は標準入力のパッケージ) |
@@ -74,7 +74,7 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 ### `avatar-id` が読むもの
 
-バンドルに入っている VRChat のアバター ID (`avtr_` + UUID の 41 バイト) と、そのバンドルがどのプラットフォーム向けにビルドされたかを出します。ID は `PipelineManager` の `blueprintId` と、プレハブ / アセットの名前に入っているものです。アップロード時のスキャンがこれをアバターのレコードと突き合わせるので、ID の無いバンドルも、複数の ID を持つバンドルもエラー (終了コード 3) にします。プラットフォームはシリアライズされたファイルのヘッダの `BuildTarget` (5 と 19 が Windows、13 が Android、9 が iOS) から読み、読めないときは `null` です。
+バンドルに入っている VRChat のアバター ID (`avtr_` + UUID の 41 バイト) と、そのバンドルがどのプラットフォーム向けにビルドされたかを出します。ID は `PipelineManager` の `blueprintId` と、プレハブ / アセットの名前に入っているものです。アップロード時のスキャンがこれをアバターのレコードと突き合わせます。ID が無いバンドルは `none` で、エラーにはなりません(`--json` では `null`)。`set-avatar-id --clear` が書く nil UUID (`avtr_00000000-0000-0000-0000-000000000000`) も「ID が無い」として扱います。複数の ID を持つバンドルだけがエラー (終了コード 3) です。プラットフォームはシリアライズされたファイルのヘッダの `BuildTarget` (5 と 19 が Windows、13 が Android、9 が iOS) から読み、読めないときは `null` です。
 
 `--json` は `bundle`、`avatarId`、`platform` (`windows` / `android` / `ios` / `null`) を返します。
 
@@ -84,9 +84,10 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 - `--out PATH` で書き先を決めます (`-` は標準出力。`--json` と同時には使えません)。省略すると入力の隣に `<new-id>.vrca`、その名前が既にあれば `<new-id> (2).vrca`、`(3)` … と進み、既存のファイルは上書きしません
 - `--single-block` は Unity が書く 1 ブロックの LZMA にまとめます。付けなければ、元のブロックのうち中身が変わったものだけを圧縮し直します
-- 新しい ID は作業の前に検証します (`not an avatar ID: ...`)。バンドルに ID が無い / 複数ある、`CAB-` の名前が見つからない場合もエラーです
+- `--clear` は ID を消します。空文字を書くとバンドル名も `CAB-` の名前も長さが変わるので、代わりに nil UUID (`avtr_00000000-0000-0000-0000-000000000000`) を ID のあった場所に書きます。長さは 41 バイトのままで、`CAB-` の名前も作り直しになるものの、レイアウトは動かず、`avatar-id` は `none` と読みます。もう一度 ID を書けば元に戻ります (nil UUID のバンドルは書ける)。本当に ID の無いバンドルに ID を与えることはできません: 名前が長くなる分だけ後ろのオブジェクトがずれるので、書き換えではなく書き直しが要ります
+- 新しい ID は作業の前に検証します (`not an avatar ID: ...`)。バンドルに ID が無い、複数ある、`CAB-` の名前が見つからない場合もエラーです
 
-`--json` は `bundle`、`out`、`oldId`、`newId`、`oldCab`、`newCab`、`buildNumber`、`idReplacements`、`cabReplacements`、`singleBlock` を返します。
+`--json` は `bundle`、`out`、`oldId`、`newId`、`oldCab`、`newCab`、`buildNumber`、`idReplacements`、`cabReplacements`、`cleared`、`singleBlock` を返します。
 
 ### `stats` が数えるもの
 

@@ -23,6 +23,7 @@ const CAB: &str = "CAB-0123456789abcdef0123456789abcdef";
 
 const FLAG_INFO_LZ4HC: u32 = 3;
 const FLAG_HAS_DIRECTORY: u32 = 0x40;
+const FLAG_INFO_AT_END: u32 = 0x80;
 const FLAG_BLOCK_STREAMED: u16 = 0x40;
 const FLAG_BLOCK_LZMA: u16 = 1;
 
@@ -35,6 +36,12 @@ pub fn avatar_bundle() -> Vec<u8> {
 /// [`avatar_bundle`] with a serialized file header that says it was built for Android.
 pub fn android_avatar_bundle() -> Vec<u8> {
     bundle_for(Some(serialized_file(17, true, 13)))
+}
+
+/// [`avatar_bundle`] laid out the way Unity 6 writes it: the block table at the end of the file
+/// (flag `0x80`) and the table itself stored uncompressed.
+pub fn unity6_avatar_bundle() -> Vec<u8> {
+    bundle_for_with(Some(serialized_file(17, true, 19)), true)
 }
 
 /// The serialized-file header `version` writes: 8 bytes of zeros, the version, 4 bytes, the
@@ -58,6 +65,10 @@ pub(crate) fn serialized_file(version: u32, little: bool, target: i32) -> Vec<u8
 }
 
 fn bundle_for(header: Option<Vec<u8>>) -> Vec<u8> {
+    bundle_for_with(header, false)
+}
+
+fn bundle_for_with(header: Option<Vec<u8>>, info_at_end: bool) -> Vec<u8> {
     let cab = crate::cab_name(OLD, "8164329042");
     let mut first = header.unwrap_or_default();
     first.extend_from_slice(b"\x00\x00\x00\x29");
@@ -68,7 +79,7 @@ fn bundle_for(header: Option<Vec<u8>>) -> Vec<u8> {
     let mut second = vec![5u8; 3000];
     second.extend_from_slice(format!("archive:/{}/{}.resource", cab, cab).as_bytes());
 
-    let bundle = sample_bundle_named(&cab, &first, &second);
+    let bundle = sample_bundle_layout(&cab, &first, &second, info_at_end);
     bundle
         .to_bytes(&container::kept(&bundle, container::DEFAULT_PRESET))
         .expect("the fixture bundle writes back")
@@ -84,6 +95,12 @@ pub fn sample_bundle(first: &[u8], second: &[u8]) -> Bundle {
 /// The same bundle, with `cab` in place of the default name in the node names (Unity names them
 /// after the archive).
 pub fn sample_bundle_named(cab: &str, first: &[u8], second: &[u8]) -> Bundle {
+    sample_bundle_layout(cab, first, second, false)
+}
+
+/// [`sample_bundle_named`], with the block table at the end of the file when `info_at_end` (what
+/// Unity 6 writes) and stored uncompressed with it.
+fn sample_bundle_layout(cab: &str, first: &[u8], second: &[u8], info_at_end: bool) -> Bundle {
     let settings = unity_asset_io::LzmaSettings::new(2, 2 << 20);
     let flags = FLAG_BLOCK_STREAMED | FLAG_BLOCK_LZMA;
     let mut blocks = Vec::new();
@@ -119,7 +136,16 @@ pub fn sample_bundle_named(cab: &str, first: &[u8], second: &[u8]) -> Bundle {
         info.extend_from_slice(path.as_bytes());
         info.push(0);
     }
-    let info_packed = lz4_flex::block::compress(&info);
+    // Unity 6 keeps the table at the end and stores it raw; the other layout compresses it in front
+    // of the blocks.
+    let (header_flags, info_packed) = if info_at_end {
+        (FLAG_HAS_DIRECTORY | FLAG_INFO_AT_END, info.clone())
+    } else {
+        (
+            FLAG_INFO_LZ4HC | FLAG_HAS_DIRECTORY,
+            lz4_flex::block::compress(&info),
+        )
+    };
 
     let mut out = Vec::new();
     out.extend_from_slice(b"UnityFS\0");
@@ -130,13 +156,20 @@ pub fn sample_bundle_named(cab: &str, first: &[u8], second: &[u8]) -> Bundle {
     out.extend_from_slice(&0u64.to_be_bytes());
     out.extend_from_slice(&(info_packed.len() as u32).to_be_bytes());
     out.extend_from_slice(&(info.len() as u32).to_be_bytes());
-    out.extend_from_slice(&(FLAG_INFO_LZ4HC | FLAG_HAS_DIRECTORY).to_be_bytes());
+    out.extend_from_slice(&header_flags.to_be_bytes());
     while !out.len().is_multiple_of(16) {
         out.push(0);
     }
-    out.extend_from_slice(&info_packed);
-    for (_, packed) in &blocks {
-        out.extend_from_slice(packed);
+    if info_at_end {
+        for (_, packed) in &blocks {
+            out.extend_from_slice(packed);
+        }
+        out.extend_from_slice(&info_packed);
+    } else {
+        out.extend_from_slice(&info_packed);
+        for (_, packed) in &blocks {
+            out.extend_from_slice(packed);
+        }
     }
     let total = out.len() as u64;
     out[size_at..size_at + 8].copy_from_slice(&total.to_be_bytes());

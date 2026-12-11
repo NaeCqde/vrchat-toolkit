@@ -146,17 +146,34 @@ fn target_field(file: &[u8]) -> Option<(usize, bool)> {
     Some((at, little))
 }
 
-/// The one avatar ID the bundle belongs to.
+/// The nil UUID as an avatar ID: what [`write_id`] writes when the ID is cleared.
 ///
-/// A bundle that holds none, or more than one distinct ID, is an error: the caller has to know
-/// which avatar the bundle stands for before anything is rewritten.
-pub fn avatar_id(bytes: &[u8]) -> Result<String> {
+/// The ID is 41 bytes in the bundle, and the bundle's name and so its `CAB-` name are made from
+/// it, so clearing it to nothing would change the name's length and with it every offset in the
+/// file. Writing the nil UUID instead keeps the length, and every reader can tell it apart from a
+/// real avatar by it being all zeroes.
+pub const NIL_AVATAR_ID: &str = "avtr_00000000-0000-0000-0000-000000000000";
+
+/// The one avatar ID the bundle belongs to, or `None` when it holds none.
+///
+/// A bundle without an ID is a state, not a failure: a tool that stripped the name, or a build
+/// whose blueprint id was never set, leaves the strings empty, which the format allows. The nil
+/// UUID ([`NIL_AVATAR_ID`]) is reported the same way, as no ID at all. What is still an error is a
+/// bundle that holds two different IDs: then the caller has to decide which avatar it stands for
+/// before anything is rewritten.
+pub fn avatar_id(bytes: &[u8]) -> Result<Option<String>> {
     let bundle = container::open(bytes)?;
-    embedded_id(&bundle)
+    Ok(embedded_id(&bundle)?.filter(|id| id != NIL_AVATAR_ID))
 }
 
-/// [`avatar_id`] for a bundle that was already parsed.
-fn embedded_id(bundle: &Bundle) -> Result<String> {
+/// Whether the bundle carries the nil UUID ([`NIL_AVATAR_ID`]) rather than no ID at all.
+pub fn avatar_id_is_nil(bytes: &[u8]) -> Result<bool> {
+    let bundle = container::open(bytes)?;
+    Ok(embedded_id(&bundle)?.is_some_and(|id| id == NIL_AVATAR_ID))
+}
+
+/// [`avatar_id`] for a bundle that was already parsed: the bytes as they stand, nil UUID included.
+fn embedded_id(bundle: &Bundle) -> Result<Option<String>> {
     let data = container::contents(bundle);
     let mut ids = std::collections::BTreeSet::new();
     for at in find_ids(&data) {
@@ -164,8 +181,8 @@ fn embedded_id(bundle: &Bundle) -> Result<String> {
     }
     let mut ids = ids.into_iter();
     match (ids.next(), ids.next()) {
-        (Some(id), None) => Ok(id),
-        (None, _) => Err(anyhow::anyhow!("no avatar ID found in the bundle")),
+        (Some(id), None) => Ok(Some(id)),
+        (None, _) => Ok(None),
         (Some(a), Some(b)) => Err(anyhow::anyhow!(
             "the bundle holds more than one avatar ID ({}, {}, ...)",
             a,
@@ -292,6 +309,8 @@ pub struct Report {
     pub id_replacements: usize,
     /// How many times a `CAB-` name was replaced in the stream and in the node names.
     pub cab_replacements: usize,
+    /// Whether the ID was cleared: the bundle now carries the nil UUID ([`NIL_AVATAR_ID`]).
+    pub cleared: bool,
 }
 
 /// Rewrite the avatar ID (and with it the `CAB-` name) of a `.vrca`, and write the bundle back.
@@ -303,7 +322,11 @@ pub struct Report {
 /// that changed are compressed again, unless [`Options::single_block`] merges them.
 pub fn rewrite(bytes: &[u8], options: &Options) -> Result<(Vec<u8>, Report)> {
     let bundle = container::open(bytes)?;
-    let old_id = embedded_id(&bundle)?;
+    let old_id = embedded_id(&bundle)?.ok_or_else(|| {
+        anyhow::anyhow!(
+            "the bundle holds no avatar ID to rewrite in place: give it one with write_id"
+        )
+    })?;
     let new_id = options.new_id.clone().unwrap_or_else(|| old_id.clone());
     if !is_avatar_id_bytes(new_id.as_bytes()) {
         anyhow::bail!("not an avatar ID: {}", new_id);
@@ -318,6 +341,7 @@ pub fn rewrite(bytes: &[u8], options: &Options) -> Result<(Vec<u8>, Report)> {
         build_number: None,
         id_replacements: 0,
         cab_replacements: 0,
+        cleared: new_id == NIL_AVATAR_ID,
     };
 
     let mut stream = container::contents(&bundle);
@@ -404,6 +428,47 @@ pub fn rewrite(bytes: &[u8], options: &Options) -> Result<(Vec<u8>, Report)> {
     ))
 }
 
+/// Write an avatar ID into a bundle, or clear the one it holds.
+///
+/// `None` clears it: the nil UUID ([`NIL_AVATAR_ID`]) is written where the ID stands, so the name
+/// keeps its length and the file is patched in place by [`rewrite`], exactly like a rewrite to
+/// another real ID. `Some(id)` writes that ID, which also works on a cleared bundle.
+///
+/// A bundle whose ID is not there at all cannot be given one: the name would have to grow, and
+/// every object after it would move. That is refused with a message saying so rather than written
+/// wrong.
+pub fn write_id(bytes: &[u8], new_id: Option<&str>) -> Result<(Vec<u8>, Report)> {
+    write_id_with(bytes, new_id, &Options::default())
+}
+
+/// [`write_id`] with the block layout of [`Options`] (`single_block`, `lzma_preset`).
+///
+/// [`Options::new_id`] is ignored: `new_id` is the one place the ID is decided here.
+pub fn write_id_with(
+    bytes: &[u8],
+    new_id: Option<&str>,
+    options: &Options,
+) -> Result<(Vec<u8>, Report)> {
+    let target = new_id.unwrap_or(NIL_AVATAR_ID);
+    if !is_avatar_id_bytes(target.as_bytes()) {
+        anyhow::bail!("not an avatar ID: {}", target);
+    }
+    if embedded_id(&container::open(bytes)?)?.is_none() {
+        anyhow::bail!(
+            "the bundle holds no avatar ID, so there is nothing of the same length to replace: \
+             giving it one would make its name longer and move every object after it (not \
+             supported); only a bundle that still carries an ID, or the nil one, can be written"
+        );
+    }
+    rewrite(
+        bytes,
+        &Options {
+            new_id: Some(target.to_owned()),
+            ..options.clone()
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,8 +524,11 @@ mod tests {
 
     #[test]
     fn the_avatar_id_of_a_fixture_bundle_is_the_one_it_was_built_with() {
-        assert_eq!(avatar_id(&avatar_bundle()).unwrap(), OLD);
-        assert_eq!(avatar_id(&android_avatar_bundle()).unwrap(), OLD);
+        assert_eq!(avatar_id(&avatar_bundle()).unwrap().as_deref(), Some(OLD));
+        assert_eq!(
+            avatar_id(&android_avatar_bundle()).unwrap().as_deref(),
+            Some(OLD)
+        );
     }
 
     #[test]
@@ -491,7 +559,7 @@ mod tests {
             .nodes()
             .iter()
             .all(|n| n.path.starts_with(report.new_cab.as_ref().unwrap())));
-        assert_eq!(embedded_id(&parsed).unwrap(), NEW);
+        assert_eq!(embedded_id(&parsed).unwrap().as_deref(), Some(NEW));
     }
 
     #[test]
@@ -504,7 +572,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(avatar_id(&out).unwrap(), NEW);
+        assert_eq!(avatar_id(&out).unwrap().as_deref(), Some(NEW));
     }
 
     #[test]
@@ -570,9 +638,53 @@ mod tests {
         let bytes = empty
             .to_bytes(&container::kept(&empty, container::DEFAULT_PRESET))
             .unwrap();
+        assert_eq!(avatar_id(&bytes).unwrap(), None);
+        assert!(!avatar_id_is_nil(&bytes).unwrap());
+        // Nothing of the same length stands there, so there is nothing to replace in place.
+        let err = write_id(&bytes, Some(NEW)).unwrap_err().to_string();
+        assert!(err.contains("holds no avatar ID"), "{err}");
+    }
+
+    #[test]
+    fn clearing_writes_the_nil_uuid_and_leaves_every_object_alone() {
+        let original = avatar_bundle();
+        let (cleared, report) = write_id(&original, None).unwrap();
+        assert!(report.cleared);
+        assert_eq!(report.old_id, OLD);
+        assert_eq!(report.new_id, NIL_AVATAR_ID);
+        // The ID is reported as none, by both routes.
+        assert_eq!(avatar_id(&cleared).unwrap(), None);
+        assert!(avatar_id_is_nil(&cleared).unwrap());
+        // The name kept its length, so the CAB name follows it and the stream differs only in the
+        // names that were replaced.
         assert_eq!(
-            avatar_id(&bytes).unwrap_err().to_string(),
-            "no avatar ID found in the bundle"
+            report.id_replacements,
+            count(
+                &container::contents(&container::open(&original).unwrap()),
+                OLD.as_bytes()
+            )
+        );
+        assert!(report.cab_replacements > 0);
+        assert_eq!(
+            count(
+                &container::contents(&container::open(&cleared).unwrap()),
+                NIL_AVATAR_ID.as_bytes()
+            ),
+            report.id_replacements
+        );
+    }
+
+    #[test]
+    fn a_cleared_bundle_takes_its_id_back() {
+        let original = avatar_bundle();
+        let (cleared, _) = write_id(&original, None).unwrap();
+        let (back, report) = write_id(&cleared, Some(OLD)).unwrap();
+        assert!(!report.cleared);
+        assert_eq!(avatar_id(&back).unwrap().as_deref(), Some(OLD));
+        // The data stream is the one the original held: clearing and restoring only touch the names.
+        assert_eq!(
+            container::contents(&container::open(&back).unwrap()),
+            container::contents(&container::open(&original).unwrap())
         );
     }
 }

@@ -67,9 +67,15 @@ pub enum Cmd {
     SetAvatarId {
         /// The bundle (`-` = stdin).
         bundle: PathBuf,
-        /// The ID to write (`avtr_` + UUID).
-        new_id: String,
-        /// Where to write the rewritten bundle (default: `<new-id>.vrca` next to the input; `-` = stdout).
+        /// The ID to write (`avtr_` + UUID); omit it with `--clear`.
+        new_id: Option<String>,
+        /// Remove the avatar ID instead of writing one (default output: `<stem>-noid.vrca` next to
+        /// the input). The nil UUID `avtr_00000000-0000-0000-0000-000000000000` is written where the
+        /// ID stood, so the name keeps its length; `avatar-id` then reads no ID at all.
+        #[arg(long, conflicts_with = "new_id", required_unless_present = "new_id")]
+        clear: bool,
+        /// Where to write the rewritten bundle (default: `<new-id>.vrca` next to the input, or
+        /// `<stem>-noid.vrca` with `--clear`; `-` = stdout).
         #[arg(long)]
         out: Option<Out>,
         /// Merge the blocks into the single LZMA block Unity produces, instead of re-encoding only
