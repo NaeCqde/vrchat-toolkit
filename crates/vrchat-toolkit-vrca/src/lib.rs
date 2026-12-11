@@ -646,6 +646,18 @@ mod tests {
     }
 
     #[test]
+    fn the_unity6_fixture_keeps_its_table_at_the_end() {
+        // The flag is what makes `container::assemble` write the table after the blocks, so the
+        // fixture has to carry it all the way through and the written bundle has to keep it.
+        let bytes = fixtures::unity6_avatar_bundle();
+        assert_ne!(container::open(&bytes).unwrap().header().flags & 0x80, 0);
+        let (out, _) = write_id(&bytes, Some(NEW)).unwrap();
+        assert_ne!(container::open(&out).unwrap().header().flags & 0x80, 0);
+        assert_eq!(avatar_id(&out).unwrap().as_deref(), Some(NEW));
+        assert_eq!(platform(&out), Some(Platform::Windows));
+    }
+
+    #[test]
     fn clearing_writes_the_nil_uuid_and_leaves_every_object_alone() {
         let original = avatar_bundle();
         let (cleared, report) = write_id(&original, None).unwrap();

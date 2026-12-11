@@ -79,7 +79,11 @@ fn bundle_for_with(header: Option<Vec<u8>>, info_at_end: bool) -> Vec<u8> {
     let mut second = vec![5u8; 3000];
     second.extend_from_slice(format!("archive:/{}/{}.resource", cab, cab).as_bytes());
 
-    let bundle = sample_bundle_layout(&cab, &first, &second, info_at_end);
+    let bytes = sample_bundle_layout(&cab, &first, &second, info_at_end);
+    if info_at_end {
+        return bytes;
+    }
+    let bundle = Bundle::from_vec_unparsed(bytes).expect("the test bundle reads back");
     bundle
         .to_bytes(&container::kept(&bundle, container::DEFAULT_PRESET))
         .expect("the fixture bundle writes back")
@@ -95,12 +99,13 @@ pub fn sample_bundle(first: &[u8], second: &[u8]) -> Bundle {
 /// The same bundle, with `cab` in place of the default name in the node names (Unity names them
 /// after the archive).
 pub fn sample_bundle_named(cab: &str, first: &[u8], second: &[u8]) -> Bundle {
-    sample_bundle_layout(cab, first, second, false)
+    Bundle::from_vec_unparsed(sample_bundle_layout(cab, first, second, false))
+        .expect("the test bundle reads back")
 }
 
 /// [`sample_bundle_named`], with the block table at the end of the file when `info_at_end` (what
 /// Unity 6 writes) and stored uncompressed with it.
-fn sample_bundle_layout(cab: &str, first: &[u8], second: &[u8], info_at_end: bool) -> Bundle {
+fn sample_bundle_layout(cab: &str, first: &[u8], second: &[u8], info_at_end: bool) -> Vec<u8> {
     let settings = unity_asset_io::LzmaSettings::new(2, 2 << 20);
     let flags = FLAG_BLOCK_STREAMED | FLAG_BLOCK_LZMA;
     let mut blocks = Vec::new();
@@ -173,5 +178,5 @@ fn sample_bundle_layout(cab: &str, first: &[u8], second: &[u8], info_at_end: boo
     }
     let total = out.len() as u64;
     out[size_at..size_at + 8].copy_from_slice(&total.to_be_bytes());
-    Bundle::from_vec_unparsed(out).expect("the test bundle reads back")
+    out
 }
