@@ -82,7 +82,7 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 
 アバター ID と、それに付いて回る Unity のシリアライズファイル名 `CAB-` を書き換えます。この名前は `prefab-id-v1_<id>_<build>.prefab.unity3d` の MD4 なので、ID を変えると作り直しになります。ID も名前もどこでも同じ長さなので、バイト列のまま置き換え、レイアウトは動かしません。書き換えた中身は圧縮し直す前に検証し (古い ID と `CAB-` が残っていないこと、新しい ID が置き換えた数だけあること)、変えたブロックだけを圧縮し直します。
 
-- `--out PATH` で書き先を決めます (`-` は標準出力。`--json` と同時には使えません)。省略すると入力の隣に `<new-id>.vrca`、その名前が既にあれば `<new-id> (1).vrca`、`(2)` … と進み、既存のファイルは上書きしません
+- `--out PATH` で書き先を決めます (`-` は標準出力。`--json` と同時には使えません)。省略すると入力の隣に `<new-id>.vrca`、その名前が既にあれば `<new-id> (2).vrca`、`(3)` … と進み、既存のファイルは上書きしません
 - `--single-block` は Unity が書く 1 ブロックの LZMA にまとめます。付けなければ、元のブロックのうち中身が変わったものだけを圧縮し直します
 - 新しい ID は作業の前に検証します (`not an avatar ID: ...`)。バンドルに ID が無い / 複数ある、`CAB-` の名前が見つからない場合もエラーです
 
@@ -272,7 +272,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-テストは 68 個あります (CLI 16、`vrchat-toolkit-api` 45、`vrchat-toolkit-restore` 3、`vrchat-toolkit-viewer` 4)。サンプルのバンドルを使うテストは、`/tmp/sm4task/sample_a.bundle` と `/tmp/sm4task/sample_b.bundle` が無い環境では自分を飛ばします。
+テストは 105 個あります (CLI 41、`vrchat-toolkit-api` 45、`vrchat-toolkit-restore` 3、`vrchat-toolkit-vrca` 12、`vrchat-toolkit-viewer` 4)。サンプルのバンドルを使うテストは、`/tmp/sm4task/sample_a.bundle` と `/tmp/sm4task/sample_b.bundle` が無い環境では自分を飛ばします。
 
 リリースビルドは `lto = true`、`codegen-units = 1` です。
 

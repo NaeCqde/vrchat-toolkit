@@ -3,7 +3,7 @@
 //!
 //! The bundle is rewritten in memory and only then written out, so a failure leaves nothing behind.
 //! Without `--out` the file goes next to the input as `<new-id>.vrca`, and an existing file is never
-//! overwritten: a second run writes `<new-id> (1).vrca`.
+//! overwritten: a second run writes `<new-id> (2).vrca`.
 
 use crate::cli::Out;
 use crate::error::{Classify, Result};
@@ -27,7 +27,8 @@ pub struct Args<'a> {
 }
 
 /// Where the rewritten bundle goes when `--out` is not given: `<new-id>.vrca` next to the input
-/// (in the current directory for stdin), with `(1)`, `(2)`, ... when that name is taken.
+/// (in the current directory for stdin), with `(2)`, `(3)`, ... when that name is taken (the same
+/// spelling the avatar uploader uses for a bundle it has already written).
 fn default_out(bundle: &Source, new_id: &str) -> PathBuf {
     let dir = if bundle.label() == "-" {
         PathBuf::from(".")
@@ -37,7 +38,7 @@ fn default_out(bundle: &Source, new_id: &str) -> PathBuf {
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     };
     let mut path = dir.join(format!("{new_id}.vrca"));
-    let mut n = 1;
+    let mut n = 2;
     while path.exists() {
         path = dir.join(format!("{new_id} ({n}).vrca"));
         n += 1;

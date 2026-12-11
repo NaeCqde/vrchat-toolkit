@@ -144,12 +144,12 @@ fn set_avatar_id_writes_a_bundle_that_reads_back_with_the_new_id() {
     );
     assert!(written.is_file(), "{} was not written", written.display());
 
-    // An existing file is never overwritten: the next run goes to `<new-id> (1).vrca`.
+    // An existing file is never overwritten: the next run goes to `<new-id> (2).vrca`.
     let again = json_of(&["set-avatar-id", path, NEW, "--json"]);
     let second = PathBuf::from(again["out"].as_str().expect("out path"));
     assert_eq!(
         second.file_name().expect("name").to_str().expect("utf-8"),
-        format!("{NEW} (1).vrca")
+        format!("{NEW} (2).vrca")
     );
 
     let read = json_of(&["avatar-id", written.to_str().expect("utf-8"), "--json"]);
