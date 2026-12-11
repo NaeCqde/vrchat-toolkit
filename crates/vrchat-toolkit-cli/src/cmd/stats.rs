@@ -1336,7 +1336,7 @@ fn text(bundle: &str, analysis: &Analysis) -> Lines {
 
     lines.add(format_args!(""));
     lines.add(format_args!(
-        "# estimated: PhysBones Collision Check Count (affected transforms x colliders),"
+        "# estimated: PhysBones Collision Check Count (affected transforms x colliders under them),"
     ));
     lines.add(format_args!(
         "#           Forwarded Parameters (distinct parameter names the components write)"
@@ -1357,7 +1357,7 @@ fn text(bundle: &str, analysis: &Analysis) -> Lines {
     let mut multiplying = Vec::new();
     if stats.physbones_components > 0.0 {
         multiplying.push(format!(
-            "PhysBones: {} components x {} colliders -> {} collision checks",
+            "PhysBones: {} components x {} colliders -> {} collision checks (a collider counts only for the bones it is under)",
             count_text(stats.physbones_components),
             count_text(stats.physbones_colliders),
             count_text(stats.physbones_checks)

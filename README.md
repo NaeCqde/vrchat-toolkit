@@ -107,7 +107,7 @@ Unity 一般のクレートは `unity-asset` にあります。このリポジ�
 推定値は 3 つで、`--json` の `estimated` に並びます。
 
 - `Texture Memory`: アバターのマテリアルが使うテクスチャごとに、バンドルに書かれた大きさ(`m_CompleteImageSize`、つまり取り込み済みのデータ量)を足します。Crunch 圧縮の形式は展開後の形式(DXT1 / DXT5 / ETC_RGB4 / ETC_RGBA8)で数えます。mip を持つテクスチャ(`m_MipCount > 1`)は 4/3 倍します。Unity が実際に確保する量の近似で、形式ごとの差(BC7 と DXT1 で 2 倍違う)は反映されません
-- `PhysBones Collision Check Count`: 各ボーンの効いている Transform 数 × そのボーンのコライダー数。VRChat は自前の数え方を公開していないので推定です
+- `PhysBones Collision Check Count`: 各ボーンの効いている Transform 数 × そのボーンの配下にあるコライダー数。VRChat は自前の数え方を公開していないので推定です。アバター全体のコライダー数で掛ける読み方も試しましたが、公式の順位と 126 通中 2 件ずれる(コライダーがボーンの外にあるアバターで、Medium / Poor を Very Poor に落としてしまう)ので採っていません
 - `Forwarded Parameters`: アバターのコンポーネントが `parameter`(`m_Parameter`)に書いた名前を trim し、空を捨てて重複を消した数。たとえば PhysBones と Contacts が自分のパラメータ名を持ちます。VRChat はこの項目を定義していないので推定です
 
 バンドルから読めないものは `null` にし、テキスト出力では「not readable from a bundle」と出します。VRChat 側の表情のデータが要る `Face Tracking Operations` だけです。
