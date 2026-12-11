@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
-use vrchat_toolkit_vrca::fixtures::{android_avatar_bundle, avatar_bundle, NEW, OLD};
+use vrchat_toolkit_vrca::fixtures::{
+    android_avatar_bundle, avatar_bundle, unity6_avatar_bundle, NEW, OLD,
+};
 
 const SAMPLE_B: &str = "/tmp/sm4task/sample_b.bundle";
 
@@ -154,6 +156,61 @@ fn set_avatar_id_writes_a_bundle_that_reads_back_with_the_new_id() {
 
     let read = json_of(&["avatar-id", written.to_str().expect("utf-8"), "--json"]);
     assert_eq!(read["avatarId"], NEW);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn set_avatar_id_rewrites_a_unity6_bundle_that_reads_back() {
+    // Unity 6 (6000.0) keeps the block table at the end of the file: the written bundle has to be
+    // one the tool can read again, which is what the rewrite used to break.
+    let (dir, file) = fixture("set-avatar-id-unity6", unity6_avatar_bundle());
+    let path = file.to_str().expect("utf-8 path");
+    let doc = json_of(&["set-avatar-id", path, NEW, "--json"]);
+    assert_eq!(doc["oldId"], OLD);
+    assert_eq!(doc["newId"], NEW);
+    let written = PathBuf::from(doc["out"].as_str().expect("out path"));
+    assert!(written.is_file(), "{} was not written", written.display());
+
+    let read = json_of(&["avatar-id", written.to_str().expect("utf-8"), "--json"]);
+    assert_eq!(read["avatarId"], NEW);
+    assert_eq!(read["platform"], "windows");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn set_avatar_id_clear_takes_the_id_out_and_putting_it_back_returns_the_bundle() {
+    let (dir, file) = fixture("set-avatar-id-clear", avatar_bundle());
+    let path = file.to_str().expect("utf-8 path");
+    let doc = json_of(&["set-avatar-id", path, "--clear", "--json"]);
+    assert_eq!(doc["oldId"], OLD);
+    assert_eq!(doc["cleared"], true);
+    let written = PathBuf::from(doc["out"].as_str().expect("out path"));
+    assert!(
+        written
+            .file_name()
+            .expect("name")
+            .to_string_lossy()
+            .starts_with("sample-noid"),
+        "{}",
+        written.display()
+    );
+
+    // The ID is gone as far as the tool is concerned.
+    let read = json_of(&["avatar-id", written.to_str().expect("utf-8"), "--json"]);
+    assert_eq!(read["avatarId"], serde_json::Value::Null);
+
+    // Writing the ID back gives a bundle whose ID reads as it did: clearing is reversible.
+    let back = json_of(&[
+        "set-avatar-id",
+        written.to_str().expect("utf-8"),
+        OLD,
+        "--json",
+    ]);
+    assert_eq!(back["newId"], OLD);
+    assert_eq!(back["cleared"], false);
+    let back_path = PathBuf::from(back["out"].as_str().expect("out path"));
+    let restored = json_of(&["avatar-id", back_path.to_str().expect("utf-8"), "--json"]);
+    assert_eq!(restored["avatarId"], OLD);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
