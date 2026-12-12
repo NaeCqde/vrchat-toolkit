@@ -6,6 +6,7 @@ members = [
     "crates/vrchat-toolkit-restore",
     "crates/vrchat-toolkit-viewer",
     "crates/vrchat-toolkit-vrca",
+    "crates/vrchat-toolkit-vrc",
 ]
 
 [workspace.package]

@@ -4221,6 +4221,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vrchat-toolkit-vrc"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "unity-asset-io",
+]
+
+[[package]]
 name = "vrchat-toolkit-vrca"
 version = "0.3.0"
 dependencies = [

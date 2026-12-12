@@ -13,6 +13,7 @@ A Rust workspace that reads VRChat avatar bundles, builds `.unitypackage` files 
 | `crates/vrchat-toolkit-viewer` | library | the software renderer that draws a bundle: a Z-buffered rasterizer, PNG snapshots, an interactive `egui` window |
 | `crates/vrchat-toolkit-api` | library | `reqwest-toolkit` with VRChat's defaults (base URL and `User-Agent`) on top; the upload endpoints it serves are typed (`VrchatApi`) |
 | `crates/vrchat-toolkit-vrca` | library | the avatar ID inside a bundle: read it, and rewrite it with the `CAB-` name that follows; holds the bundle container (block compression and layout) too |
+| `crates/vrchat-toolkit-vrc` | library | reads VRChat expressions menus (`VRCExpressionsMenu`) out of a bundle and cuts one control out |
 
 `vrchat-toolkit-api` has no command yet; these are the whole subcommand surface.
 
@@ -212,6 +213,16 @@ It lives in `crates/vrchat-toolkit-vrca`. It owns the avatar ID inside a bundle 
 - `Report` — the old and new ID, the `CAB-` names before and after, the build number and how many replacements were made
 - `fixtures` — bundles built from scratch for tests (`avatar_bundle()`, `android_avatar_bundle()`, `OLD`, `NEW`)
 
+### vrchat-toolkit-vrc
+
+It lives in `crates/vrchat-toolkit-vrc` (moved here from `unity-asset`'s `unity-asset-vrc`). It reads a `VRCExpressionsMenu`'s controls straight out of the object body, without the type tree, and cuts exactly one of them out. Which control an avatar should lose is the caller's policy, not a property of the format, and it does not write a bundle: a caller applies the new body with `unity_asset_io::Edit::bytes(file, path_id, body)`.
+
+- `Menu::parse(path_id: i64, body: &[u8]) -> Result<Menu>` — walks `m_Controls` and records the byte range each control occupies; a `Menu` holds `path_id`, `name` and `controls`
+- `Control` — `name`, `kind`, `parameter`, `sub_menu`, `start`, `end`; `CONTROL_SUBMENU` (103) is the control type that links to another menu
+- `without_control(body: &[u8], menu: &Menu, index: usize) -> Result<Vec<u8>>` — the body with control `index` cut out. Only the count and that control's bytes change: every field is inline, so no offset needs patching and every other byte stays where it was
+- `root_menu(&Bundle) -> Result<Option<(usize, i64)>>` — the root menu as `(file index, path id)`: the one `VRCAvatarDescriptor.expressionsMenu` points at, else the only menu nothing links to. The descriptor's layout changes between SDK versions, so it is read by scanning for a pointer rather than field by field, and nothing is decided when the scan is not conclusive
+- `fixtures` — bundles assembled for tests (the readers only ever see a bundle `unity-asset-io` parsed)
+
 ### vrchat-toolkit-api
 
 `reqwest-toolkit` (its own repository) re-exported, with VRChat's defaults added. `vrchat_toolkit_api::builder()` returns a `ClientBuilder` whose `base_url` is `https://api.vrchat.cloud/api/1` and whose `User-Agent` is `vrchat-toolkit/<version>`; `vrchat_toolkit_api::Client::builder()` is the general builder without a base URL.
@@ -243,7 +254,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-There are 105 tests (CLI 41, `vrchat-toolkit-api` 45, `vrchat-toolkit-restore` 3, `vrchat-toolkit-vrca` 12, `vrchat-toolkit-viewer` 4). A test that needs a sample bundle skips itself when `/tmp/sm4task/sample_a.bundle` and `/tmp/sm4task/sample_b.bundle` are missing.
+There are 117 tests (CLI 41, `vrchat-toolkit-api` 45, `vrchat-toolkit-restore` 3, `vrchat-toolkit-vrca` 12, `vrchat-toolkit-vrc` 12, `vrchat-toolkit-viewer` 4). A test that needs a sample bundle skips itself when `/tmp/sm4task/sample_a.bundle` and `/tmp/sm4task/sample_b.bundle` are missing.
 
 Release builds use `lto = true` and `codegen-units = 1`.
 

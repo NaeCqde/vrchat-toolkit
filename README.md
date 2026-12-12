@@ -13,6 +13,7 @@ VRChat のアバターのバンドルを読み、`.unitypackage` を組み立て
 | `crates/vrchat-toolkit-viewer` | ライブラリ | バンドルを描くソフトウェアレンダラ。Z バッファのラスタライザ、PNG のスナップショット、`egui` の対話ウィンドウ |
 | `crates/vrchat-toolkit-api` | ライブラリ | `reqwest-toolkit` に VRChat の既定値 (ベース URL と `User-Agent`) を載せた薄い層。アバターのアップロードで使うエンドポイントは型付き (`VrchatApi`) |
 | `crates/vrchat-toolkit-vrca` | ライブラリ | バンドル内のアバター ID を読み、`CAB-` の名前ごと書き換える。ブロックの圧縮と束ね方も持つ |
+| `crates/vrchat-toolkit-vrc` | ライブラリ | VRChat のエクスプレッションメニュー(`VRCExpressionsMenu`)をバンドルの中から読み、コントロールを 1 つ切り出す |
 
 `vrchat-toolkit-api` はまだコマンドを持ちません。`vrchat-toolkit` のサブコマンドは上の 9 つだけです。
 
@@ -240,6 +241,16 @@ vrchat-toolkit view avatar.vrca --out out.png --width 480 --height 480 --json
 - `Report` — 古い / 新しい ID、`CAB-` の前後、ビルド番号、置き換えた数
 - `fixtures` — テスト用にバンドルを組み立てる (`avatar_bundle()`、`android_avatar_bundle()`、`OLD`、`NEW`)
 
+### vrchat-toolkit-vrc
+
+`crates/vrchat-toolkit-vrc` にあります (`unity-asset` の `unity-asset-vrc` から移しました)。`VRCExpressionsMenu` のコントロールを型ツリー無しでバイト直読みし、1 つだけ切り出します。切り出すのは呼び手の判断で、このクレートは「どのコントロールを外すか」を決めません。バンドルの書き出しもしません (`unity_asset_io::Edit::bytes(file, path_id, body)` で差し替えて、書き出しは呼び手が行います)。
+
+- `Menu::parse(path_id: i64, body: &[u8]) -> Result<Menu>` — `m_Controls` を歩き、コントロールごとに本文の中のバイト範囲を覚える。`Menu` は `path_id`、`name`、`controls` を持つ
+- `Control` — `name`、`kind`、`parameter`、`sub_menu`、`start`、`end`。`CONTROL_SUBMENU` (103) は別のメニューを指すコントロールの型
+- `without_control(body: &[u8], menu: &Menu, index: usize) -> Result<Vec<u8>>` — 1 つだけ抜いた本文。数を減らすだけで、ほかのフィールドはすべてインラインなのでオフセットを直す必要が無く、他のバイトは動かない
+- `root_menu(&Bundle) -> Result<Option<(usize, i64)>>` — ルートのメニューを `(ファイルの位置, パス ID)` で返す。`VRCAvatarDescriptor` の `expressionsMenu` が指すもの、無ければどこからも指されていない唯一のメニュー。SDK の版でレイアウトが変わるので、記述子はフィールドをたどらずポインタの走査で読み、1 つに定まらないときは判定しない
+- `fixtures` — テスト用にバンドルを組み立てる (`unity-asset-io` が解析した束だけを読み手が見る)
+
 ### vrchat-toolkit-api
 
 `reqwest-toolkit`(別リポジトリ)の再エクスポートに、VRChat の既定値だけを足した層です。`vrchat_toolkit_api::builder()` が `base_url` を `https://api.vrchat.cloud/api/1`、`User-Agent` を `vrchat-toolkit/<バージョン>` にした `ClientBuilder` を返します。`vrchat_toolkit_api::Client::builder()` はベース URL の無い汎用のビルダーです。
@@ -273,7 +284,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-テストは 105 個あります (CLI 41、`vrchat-toolkit-api` 45、`vrchat-toolkit-restore` 3、`vrchat-toolkit-vrca` 12、`vrchat-toolkit-viewer` 4)。サンプルのバンドルを使うテストは、`/tmp/sm4task/sample_a.bundle` と `/tmp/sm4task/sample_b.bundle` が無い環境では自分を飛ばします。
+テストは 117 個あります (CLI 41、`vrchat-toolkit-api` 45、`vrchat-toolkit-restore` 3、`vrchat-toolkit-vrca` 12、`vrchat-toolkit-vrc` 12、`vrchat-toolkit-viewer` 4)。サンプルのバンドルを使うテストは、`/tmp/sm4task/sample_a.bundle` と `/tmp/sm4task/sample_b.bundle` が無い環境では自分を飛ばします。
 
 リリースビルドは `lto = true`、`codegen-units = 1` です。
 

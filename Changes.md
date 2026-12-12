@@ -2,6 +2,8 @@
 
 ## 未リリース
 
+- `unity-asset` から `unity-asset-vrc` を `vrchat-toolkit-vrc` として移した。`VRCExpressionsMenu` のコントロールを型ツリー無しで読み、1 つ切り出すクレートで、中身はそのまま(`menu.rs` の `Control` / `Menu` / `CONTROL_SUBMENU` / `without_control`、`descriptor.rs` の `root_menu`)。`unity-asset-io` への依存はほかのクレートと同じ git 依存 (`branch = "main"`、`default-features = false`) に揃えた。テストは 12 個
+
 - `vrchat-toolkit-vrca` が Unity 6 (6000.0) のバンドルを書き出せるようにした。Unity 6 はブロックテーブルをファイル末尾に置く (ヘッダの `0x80`)。`container::assemble` はヘッダのフラグをそのまま写していたのにテーブルを常にヘッダの直後に書いていたので、`set-avatar-id` が出す `.vrca` は読み直せなかった (`implausible block count`)。元のファイルと同じ位置に戻す。テスト用に Unity 6 の形の `fixtures::unity6_avatar_bundle` (ブロックテーブルが末尾で非圧縮) を足し、書き換えたバンドルが読み直せて ID / プラットフォームが変わることを固定した
 - `set-avatar-id --clear` を足した。ID を消すのに空文字を書くとバンドル名と `CAB-` の名前の長さが変わり、レイアウトが動く。代わりに nil UUID (`avtr_00000000-0000-0000-0000-000000000000`) を ID のあった場所に書くので、41 バイトのまま・同長置換で済み、もう一度 ID を書けば元に戻る。`avatar-id` は nil UUID も ID 無しとして `none` (`--json` は `null`) と読み、`ID が無い` はエラーではなくなった (複数の ID はエラー)。ID がまったく無いバンドルに ID を与えるのは、名前が長くなって後ろのオブジェクトがずれるため未対応 (拒否して理由を出す)
 - `vrchat-toolkit-vrca` クレートを足した。バンドル内のアバター ID (`avtr_` + UUID の 41 バイト) を読み、`CAB-` の名前 (`prefab-id-v1_<id>_<build>.prefab.unity3d` の MD4) ごと書き換える。ID は `PipelineManager` の `blueprintId` とプレハブ / アセットの名前に入っていて、アップロード時のスキャンがアバターレコードと突き合わせる。どちらもどこでも同じ長さなのでバイト列のまま置き換え、レイアウトは動かさない。書き換えた中身は圧縮する前に検証し、変えたブロックだけを圧縮し直す (既定の LZMA preset 2、`single_block` は Unity が書く 1 ブロックにまとめる)。テスト用にバンドルを組み立てる `fixtures` を持つ
